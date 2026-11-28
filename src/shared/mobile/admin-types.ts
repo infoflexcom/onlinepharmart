@@ -258,11 +258,29 @@ export interface MobileSaleDetail {
   currency: CurrencyDefinition
 }
 
+/**
+ * A role the phone may list, and whose wholesale permission the Admin may turn on or off from it.
+ *
+ * Written out here so the wire contract is exact, and asserted in `mobile-admin-service.test.ts` against
+ * `rolesWith('build_order')` — the capability that decides who can sell at a till — minus the Admin, who holds the
+ * phone and whom the route refuses to edit. So the list is derived from the rule's owner and cannot drift from it:
+ * widen or narrow who can sell and that test names the disagreement.
+ *
+ * It used to be `'CASHIER' | 'SUPERVISOR'`. CASHIER is a deprecated stored value that no screen can create, so the
+ * phone was sending a role the product no longer assigns and, worse, listing only the shops that still had one; and a
+ * Supervisor has not been able to open a till in any edition since the client/server split, so there was no wholesale
+ * permission of theirs to turn on or off.
+ */
+export type MobileCashierRole = 'ACCOUNT' | 'USER'
+
+/** The roles above, as a value, for the service to test a resolved role against. */
+export const MOBILE_CASHIER_ROLES: readonly MobileCashierRole[] = ['ACCOUNT', 'USER']
+
 export interface MobileCashierPermissionRow {
   id: string
   fullName: string
   username: string
-  role: 'CASHIER' | 'SUPERVISOR'
+  role: MobileCashierRole
   isActive: boolean
   /** The host's own field names, so nothing is renamed in flight and no value is reinterpreted. */
   allowWholesale: boolean

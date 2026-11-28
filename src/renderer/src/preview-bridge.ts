@@ -1,6 +1,7 @@
 import { compare as bcryptCompare, hash as bcryptHash } from 'bcryptjs'
 import type { InfoflexBridge } from '@shared/bridge'
 import type { AppPage, CreateUserInput, PublicUser, UpdateUserInput } from '@shared/auth/types'
+import { isAssignableRole } from '@shared/auth/types'
 import { defaultPermissions, canAccessPageForRole } from '@shared/auth/policy'
 import { DEFAULT_CURRENCY_CODE, getCurrency, createCustomCurrency } from '@shared/currency/catalog'
 import { defaultDisplayOptions, formatMoney, roundHalfUp } from '@shared/currency/money'
@@ -767,9 +768,22 @@ export function createPreviewBridge(): InfoflexBridge {
     async listRecentApprovals(): Promise<ApprovalRequestView[]> { return previewApprovals.filter((request) => request.status !== 'PENDING') },
     async pendingApprovalCount(): Promise<number> { return previewApprovals.filter((request) => request.status === 'PENDING').length },
     async resolveApproval(requestId: string, decision: 'APPROVE' | 'REJECT'): Promise<ApprovalRequestView> {
-      // A Cashier cannot decide their own request in the preview either; the host enforces the same rule.
       const user = getActiveUser()
-      if (!user || user.role === 'CASHIER') throw new Error('Only an Admin can decide this request.')
+      /**
+       * Who may decide a money request, read from the capability that owns the answer.
+       *
+       * This used to be `if (!user || user.role === 'CASHIER')` under a comment about a cashier not deciding their own
+       * request — a rule it never implemented, since it looked at the decider's role and not at who asked. What it did
+       * implement was letting an ACCOUNT, a USER and a SUPERVISOR decide any request in the queue, while the refusal
+       * they would have seen said "Only an Admin can decide this request." and the host makes every kind Admin-only
+       * (`approve_money` is Admin-only by construction). It is the sibling of `resolveReturnApproval` below, which was
+       * fixed first and this one missed.
+       *
+       * The `!user` half was dead: `getActiveUser` throws "Your session has expired" rather than returning nothing, and
+       * its return type says so.
+       */
+      const role = resolveRole(user.role)
+      if (role === null || !can(role, 'approve_money')) throw new Error('Only an Admin can decide this request.')
       const request = previewApprovals.find((entry) => entry.id === requestId)
       if (!request || request.status !== 'PENDING') throw new Error('This request was already decided.')
       request.status = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED'
@@ -859,6 +873,16 @@ export function createPreviewBridge(): InfoflexBridge {
 
     async createUser(input: CreateUserInput) {
       requireAdmin()
+      /**
+       * The host refuses to *create* an account holding the deprecated `CASHIER` alias — `validateRoleForEdition` takes
+       * an origin precisely so creation and re-saving are not the same question — and the preview must not be the one
+       * place that will still write it. A demo that can create a role the product cannot is a demo that lies about the
+       * product, and every screen that reads a role then has to defend against a value only the demo can produce.
+       *
+       * `ASSIGNABLE_ROLES` is what the desktop's creation form offers, so this refuses exactly what the form cannot ask
+       * for, with the sentence the host uses.
+       */
+      if (!isAssignableRole(input.role)) throw new Error('Choose a valid user role.')
       validatePreviewPassword(input.password, input.confirmPassword)
       const username = normalizePreviewUsername(input.username)
       if ([...accounts.values()].some(({ user }) => user.username === username)) throw new Error('That username is already in use.')
@@ -1262,9 +1286,14 @@ export function createPreviewBridge(): InfoflexBridge {
     },
     async recordPosReceiptPrint(saleId: string | number, layout: ReceiptLayout, reason?: string) {
       const user = requireInventoryPage('pos')
-      // The gate's role rule, restated here because the preview has no gate: a USER or SUPERVISOR gets no printer.
-      if (user.role !== 'ADMIN' && user.role !== 'ACCOUNT' && user.role !== 'CASHIER') {
-        throw new Error(`A ${user.role.toLowerCase()} account cannot print documents.`)
+      // The gate's role rule, read from the capability that owns it rather than restated here: `print_documents` is the
+      // Admin's and an Account's and nobody else's, which is what the preview's own role summaries say ("USER ... cannot
+      // print", ACCOUNT "prints documents"). The list this replaced — ADMIN, ACCOUNT and the deprecated CASHIER —
+      // refused the right people for every role a shop can create, but the installed gate resolves a legacy CASHIER row
+      // to a USER and refuses it, so the copy admitted exactly the one person the real gate would turn away.
+      const printRole = resolveRole(user.role)
+      if (printRole === null || !can(printRole, 'print_documents')) {
+        throw new Error(`A ${(printRole ?? user.role).toLowerCase()} account cannot print documents.`)
       }
       if (!['THERMAL_80', 'THERMAL_58', 'A4_RECEIPT', 'A4_INVOICE'].includes(layout)) throw new Error('Choose a valid receipt or invoice layout.')
       const receipt = previewReceipts.get(Number(saleId))
@@ -1663,8 +1692,12 @@ export function createPreviewBridge(): InfoflexBridge {
       const user = requireReturnPage()
       // The licensed host refuses everybody but the Admin, and says so in `ReturnService.resolveApproval`. The preview
       // used to admit a Supervisor here — the behaviour that existed before the role became audit-only — so the demo
-      // showed a person deciding a return the product refuses. One sentence, spelled the same way in both hosts.
-      if (user.role !== 'ADMIN') throw new Error('Only the Admin can approve a return above the requester’s limit.')
+      // showed a person deciding a return the product refuses. One sentence, spelled the same way in both hosts, and the
+      // same derivation as `resolveApproval` above, so the two approval gates cannot drift apart.
+      const returnRole = resolveRole(user.role)
+      if (returnRole === null || !can(returnRole, 'approve_money')) {
+        throw new Error('Only the Admin can approve a return above the requester’s limit.')
+      }
       const index = previewReturns.findIndex((candidate) => candidate.id === Number(returnId))
       const record = previewReturns[index]
       if (!record || record.status !== 'PENDING') throw new Error('This return is no longer awaiting approval.')

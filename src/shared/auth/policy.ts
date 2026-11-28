@@ -74,7 +74,17 @@ function isEnabledInEdition(page: AppPage, edition: Edition): boolean {
   return true
 }
 
-export function defaultPermissions(role: UserRole): UserPermissions {
+/**
+ * What a newly created account starts with: everything for the Admin, nothing for anybody else until it is granted.
+ *
+ * The parameter is a `Role`, not any value the `users.role` column can hold, so the deprecated `CASHIER` alias cannot be
+ * asked about at all. That is deliberate. `allowWholesale` used to be `role === 'CASHIER'`, which made the alias the one
+ * non-Admin role that started out able to sell wholesale — a perk belonging to a role no screen can create, and missing
+ * from the `USER` it resolves to, so two people doing the same job started with different rights depending on whether
+ * their row had been upgraded. Nothing keys off a role's name here now, and every non-Admin default is the same
+ * conservative set.
+ */
+export function defaultPermissions(role: Role): UserPermissions {
   if (role === 'ADMIN') {
     return {
       allowWholesale: true,
@@ -84,7 +94,7 @@ export function defaultPermissions(role: UserRole): UserPermissions {
     }
   }
   return {
-    allowWholesale: role === 'CASHIER',
+    allowWholesale: false,
     maxDiscountBasisPoints: 0,
     allowCreditSales: false,
     returnLimitMinor: 0n,

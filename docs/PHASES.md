@@ -1794,6 +1794,27 @@ caught. The fallback also carried a `page === 'pos'` branch that could not rende
 before the fallback for every role — and whose own sentence would have been false if it had, so it is gone with a comment
 saying what to do if a role gate is ever added to the till's entry.
 
+Grepping for the alias being *stored* rather than mentioned found three places still writing it, against four that say
+it is never written: the demonstration-data seeder created two `CASHIER` users through the repository, which validates
+nothing; the preview's `createUser` checked the password and the username and not the role; and `validateRoleForEdition`
+exempted the alias for a reason its own comment gives as re-saving an existing account — an update concern — while being
+called from `createUser` too. Creation and update are now separate questions, `defaultPermissions` takes a `Role` so the
+alias cannot be asked about, and the seeder's plan is typed `AssignableRole`. `defaultPermissions` had also been giving
+the alias `allowWholesale: true`, the one non-Admin role that started out able to sell wholesale, which the `USER` it
+resolves to could not.
+
+The seeder was hiding a live defect. The Admin's phone listed cashiers with `user.role === 'CASHIER' || user.role ===
+'SUPERVISOR'`, so on a shop created after the split it listed nobody and read "No cashier accounts on this shop yet. Add
+them on the desktop." to the person who had just done that, and refused the toggle; loading demonstration data made it
+work, because the seeder wrote the value the filter looked for. It also offered a Supervisor, who cannot open a till in
+any edition. The list is now `MOBILE_CASHIER_ROLES` — written out for an exact wire type, and asserted equal to
+`rolesWith('build_order')` minus the Admin — and the row labels an Account as an Account rather than as a cashier.
+`user-role-assignment.test.ts` is 9 tests over creation, re-saving and upgrading, and the permissions a new account
+starts with; `mobile-admin-service.test.ts` gains 5 over who the phone lists and edits; `preview-bridge-roles.test.ts`
+is 10 over the preview's two written-out role gates, the sibling of the returns gate that decides a sale approval having
+refused only a `CASHIER` and so admitted an Account, a User and a Supervisor. Thirteen mutations across the seven files
+were caught by name; the print gate's revert survives every test and is recorded as normalisation rather than a fix.
+
 The browser preview asks this question in a different vocabulary from the licensed host — by page access, keyed to
 `take_payment`, where the host's policy row requires `record_debtor_payment` — so the relationship between the two is
 asserted in the generated permission matrix rather than left to coincidence: for every role in every edition, whatever the

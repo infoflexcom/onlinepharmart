@@ -34,7 +34,7 @@ export class UserService {
     requireActiveAdmin(actor)
     assertCreateUserInput(input)
     const user = normalizeUserInput(input)
-    validateRoleForEdition(user.role, edition)
+    validateRoleForEdition(user.role, edition, 'create')
     validatePermissions(user.permissions)
     if (this.users.getUserByUsername(user.username)) throw new Error('That username is already in use.')
     const passwordHash = await bcryptHash(input.password, BCRYPT_ROUNDS)
@@ -72,7 +72,7 @@ export class UserService {
       permissions: input.permissions,
       isActive: input.isActive,
     }
-    validateRoleForEdition(next.role, edition)
+    validateRoleForEdition(next.role, edition, 'update')
     validatePermissions(next.permissions)
     const duplicate = this.users.getUserByUsername(next.username)
     if (duplicate && duplicate.id !== id) throw new Error('That username is already in use.')
@@ -209,10 +209,23 @@ function normalizeFullName(value: string): string {
   return name
 }
 
-function validateRoleForEdition(role: UserRole, edition: Edition): void {
-  // The four roles the brief names. `CASHIER` is still accepted so an existing shop can re-save an untouched account,
-  // but no screen offers it — `ASSIGNABLE_ROLES` is what the creation form reads, and it omits the alias.
-  if (!isAssignableRole(role) && role !== 'CASHIER') throw new Error('Choose a valid user role.')
+/**
+ * Whether a role may be stored, and in which editions.
+ *
+ * `origin` matters, and this function used not to take it — which is how the deprecated alias kept being written. The
+ * exemption for `CASHIER` was documented as a way for "an existing shop to re-save an untouched account", an *update*
+ * concern, but the one validator was called from both `createUser` and `updateUser`, so the only place that could have
+ * stopped a new deprecated row was the only place that allowed it. The demonstration-data seeder used it: it created two
+ * `CASHIER` users, against `roles.ts` ("Read-only: never written by new code"), migration 016 ("new rows never write
+ * it") and `ASSIGNABLE_ROLES`, which exists to keep the alias out of the creation form.
+ *
+ * So creation accepts exactly the four roles the form offers. Update still accepts a row that already holds the alias,
+ * because the migration deliberately left upgraded shops' `CASHIER` rows alone and forcing a role change on somebody
+ * whose name is being corrected would strand them; the Admin may upgrade such a row to `USER` whenever they like.
+ */
+function validateRoleForEdition(role: UserRole, edition: Edition, origin: 'create' | 'update'): void {
+  const allowed = origin === 'create' ? isAssignableRole(role) : isAssignableRole(role) || role === 'CASHIER'
+  if (!allowed) throw new Error('Choose a valid user role.')
   if (role === 'SUPERVISOR' && !editionSupportsSupervisor(edition)) {
     throw new Error('Supervisor accounts are only available in the supermarket edition.')
   }

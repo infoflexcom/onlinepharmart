@@ -330,14 +330,21 @@ describe('the more screen', () => {
   it('lists cashiers with their wholesale state and asks for the password before flipping it', () => {
     const text = textOf(renderMore({
       cashiers: [{
-        id: 'u1', fullName: 'Amaka Obi', username: 'amaka', role: 'CASHIER', isActive: true,
+        id: 'u1', fullName: 'Amaka Obi', username: 'amaka', role: 'USER', isActive: true,
         allowWholesale: true, maxDiscountBasisPoints: 1000, allowCreditSales: false,
+      }, {
+        id: 'u2', fullName: 'Bisi Adeyemi', username: 'bisi', role: 'ACCOUNT', isActive: true,
+        allowWholesale: false, maxDiscountBasisPoints: 0, allowCreditSales: true,
       }],
     }, { toggleWholesale: () => {}, reloadCashiers: () => {}, signOut: () => {}, openDevices: () => {} }))
     expect(text).toContain('Amaka Obi')
     expect(text).toContain('Wholesale on')
     expect(text).toContain('Turn wholesale off')
     expect(text).toContain('Discount limit 10%')
+    // The two till roles are named differently: an Account is not a cashier, and the desktop's seats screen agrees.
+    expect(text).toContain('Cashier · amaka')
+    expect(text).toContain('Account · bisi')
+    expect(text, 'no role the list can no longer carry').not.toContain('Supervisor')
     expect(text).toContain('Install this app on your phone')
     // Installing is described for both platforms the brief names, and iPhone states Safari is required.
     expect(text).toContain('Add to Home screen')

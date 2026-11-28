@@ -40,7 +40,7 @@ const ADMIN: PublicUser = {
 }
 const CASHIER: PublicUser = {
   id: CASHIER_ID, fullName: 'Amaka Obi', username: 'cashier', role: 'CASHIER', isActive: true, isLocked: false,
-  permissions: { ...defaultPermissions('CASHIER'), allowWholesale: true, maxDiscountBasisPoints: 1000 },
+  permissions: { ...defaultPermissions('USER'), allowWholesale: true, maxDiscountBasisPoints: 1000 },
 }
 
 const LICENCE: LicenseSummary = {

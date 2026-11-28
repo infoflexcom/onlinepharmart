@@ -884,6 +884,14 @@ a second PC, or the vendor's signing key, and are written down so they cannot be
   Supervisor and confirm the opposite on both counts: no POS in the sidebar, and that sentence present. The note is
   derived from the same capability the Server enforces and is asserted to agree with the sidebar for every role in every
   edition, so this check is about the words on the real screen rather than about the rule.
+- [ ] **`needs manual check on real hardware` — the Admin's phone lists the till staff the shop actually has.** On a shop
+  that was set up fresh, not upgraded, create an Account and a User on the desktop, then open **More** on the paired
+  phone and confirm both appear under Cashier permissions, labelled Account and Cashier, that turning wholesale off for
+  one of them asks for the Admin password and then sticks, and that no Supervisor appears. Then, on a shop upgraded from
+  before the client/server split, confirm a person whose row still holds the old `CASHIER` value appears too, labelled
+  Cashier, and can still be edited. This is the check that the list is read from who can sell rather than from a role
+  name: the screen used to be empty on any shop without a legacy row, and said "No cashier accounts on this shop yet.
+  Add them on the desktop." to somebody who had just added two.
 - [ ] **`needs manual check on real hardware` — deactivating a seat stops that person mid-shift.** Sign in on a client PC
   as an Account, deactivate the seat from the server, and confirm the till refuses the next action immediately rather
   than at the idle timeout. Reactivate and confirm the person must sign in again rather than resuming where they were.

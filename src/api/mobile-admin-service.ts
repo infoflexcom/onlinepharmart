@@ -35,6 +35,10 @@ import type {
   MobileStockMovement,
   MobileStockReceiptInput,
 } from '../shared/mobile/admin-types'
+import { MOBILE_CASHIER_ROLES } from '../shared/mobile/admin-types'
+import type { MobileCashierRole } from '../shared/mobile/admin-types'
+import type { Role } from '../../packages/core/src/roles'
+import { resolveRole } from '../../packages/core/src/index'
 
 /**
  * Thrown when a write arrives from a screen that has been overtaken. The route turns it into a 409 with
@@ -583,19 +587,20 @@ export class MobileAdminService {
   cashierPermissions(principal: AuthenticatedPrincipal): MobileCashierPermissions {
     const admin = this.requireAdmin(principal)
     const users = this.host.listUsers(this.publicUser(admin))
-    return {
-      cashiers: users
-        .filter((user) => user.role === 'CASHIER' || user.role === 'SUPERVISOR')
-        .map((user) => this.cashierPermissionRow(user)),
+    const cashiers: MobileCashierPermissionRow[] = []
+    for (const user of users) {
+      const role = cashierRoleOf(user)
+      if (role !== null) cashiers.push(this.cashierPermissionRow(user, role))
     }
+    return { cashiers }
   }
 
-  private cashierPermissionRow(user: PublicUser): MobileCashierPermissionRow {
+  private cashierPermissionRow(user: PublicUser, role: MobileCashierRole): MobileCashierPermissionRow {
     return {
       id: user.id,
       fullName: user.fullName,
       username: user.username,
-      role: user.role === 'SUPERVISOR' ? 'SUPERVISOR' : 'CASHIER',
+      role,
       isActive: user.isActive,
       allowWholesale: user.permissions.allowWholesale,
       maxDiscountBasisPoints: user.permissions.maxDiscountBasisPoints,
@@ -615,7 +620,8 @@ export class MobileAdminService {
     const actor = this.publicUser(admin)
     const target = this.host.listUsers(actor).find((user) => user.id === input.userId)
     if (!target) throw new Error('That cashier is no longer on this shop.')
-    if (target.role !== 'CASHIER' && target.role !== 'SUPERVISOR') {
+    // The same question the list asks, so the phone is never shown a row the route would then refuse.
+    if (cashierRoleOf(target) === null) {
       throw new Error('Only a Cashier’s wholesale permission can be changed from the phone.')
     }
     this.host.updateUser(actor, target.id, {
@@ -722,6 +728,33 @@ export class MobileAdminService {
 }
 
 /** A readable SKU for a product added by scanning: the barcode when there is one, else a timestamp. */
+/**
+ * The role to list this person under on the Admin's phone, or null when the phone must not offer them at all.
+ *
+ * This used to be `user.role === 'CASHIER' || user.role === 'SUPERVISOR'`, and both names were wrong. CASHIER is a
+ * deprecated stored value that no screen can create — `ASSIGNABLE_ROLES` omits it and migration 016's own comment says
+ * "new rows never write it" — so a shop set up after the client/server split stored its till staff as USER and ACCOUNT
+ * and the phone listed none of them. The screen then read "No cashier accounts on this shop yet. Add them on the
+ * desktop." to somebody who had just done exactly that, and the toggle itself was refused. A Supervisor, meanwhile, has
+ * not been able to open a till in any edition since that split, so there was no wholesale permission of theirs to turn
+ * on or off — the row was offered and the route would have accepted an edit that could never matter.
+ *
+ * The set is now read from the capability that decides who can sell, `build_order`, minus the Admin who is holding the
+ * phone and whom `setCashierWholesale` refuses to edit. It is written out in `MOBILE_CASHIER_ROLES` so the wire type
+ * stays exact, and a test asserts that constant against `rolesWith('build_order')`, so the two cannot drift.
+ *
+ * A legacy CASHIER row resolves to USER and is listed as USER: the migration deliberately left upgraded shops' rows
+ * alone, so stranding the person behind them is not an option, and the phone is not sent a role the product no longer
+ * assigns.
+ */
+function cashierRoleOf(user: PublicUser): MobileCashierRole | null {
+  // `resolveRole` answers null for a role nobody recognises rather than guessing at one, which is the safe answer: an
+  // unknown role must never fall through to a row the Admin can edit.
+  const role = resolveRole(user.role)
+  if (role === null) return null
+  return (MOBILE_CASHIER_ROLES as readonly Role[]).includes(role) ? (role as MobileCashierRole) : null
+}
+
 function derivedSku(barcode: string): string {
   const cleaned = barcode.replace(/[^A-Za-z0-9-]+/gu, '').toUpperCase()
   if (cleaned.length >= 4) return cleaned.slice(0, 40)

@@ -184,11 +184,11 @@ describe('roles on the desktop end to end', () => {
       })
       const on = await h.host.createUser(1, {
         fullName: 'Cashier On', username: 'cashier.on', password: 'Cashier-Pass!2026', confirmPassword: 'Cashier-Pass!2026',
-        role: 'CASHIER', permissions: { ...defaultPermissions('CASHIER'), allowWholesale: true },
+        role: 'USER', permissions: { ...defaultPermissions('USER'), allowWholesale: true },
       })
       const off = await h.host.createUser(1, {
         fullName: 'Cashier Off', username: 'cashier.off', password: 'Cashier-Pass!2026', confirmPassword: 'Cashier-Pass!2026',
-        role: 'CASHIER', permissions: { ...defaultPermissions('CASHIER'), allowWholesale: false },
+        role: 'USER', permissions: { ...defaultPermissions('USER'), allowWholesale: false },
       })
       await h.host.login(2, { username: 'cashier.on', password: 'Cashier-Pass!2026' })
       await h.host.login(3, { username: 'cashier.off', password: 'Cashier-Pass!2026' })

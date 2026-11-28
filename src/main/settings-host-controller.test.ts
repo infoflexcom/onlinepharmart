@@ -62,8 +62,8 @@ async function createFixture() {
   await host.completeFirstRun(firstRun())
   await host.login(1, { username: 'admin', password: ADMIN })
   await host.createUser(1, {
-    fullName: 'Cassie Cashier', username: 'cashier', password: CASHIER, confirmPassword: CASHIER, role: 'CASHIER',
-    permissions: defaultPermissions('CASHIER'),
+    fullName: 'Cassie Cashier', username: 'cashier', password: CASHIER, confirmPassword: CASHIER, role: 'USER',
+    permissions: defaultPermissions('USER'),
   })
   await host.login(2, { username: 'cashier', password: CASHIER })
   return {

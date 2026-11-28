@@ -20,6 +20,11 @@ import type { MobileAdminHost } from './mobile-admin-service'
 import type { AuthenticatedPrincipal } from '../services/permissions'
 import type { LicenseSummary } from '../shared/license/types'
 import type { ProductDraft } from '../shared/inventory/types'
+import type { UserRole } from '../shared/auth/types'
+import type { MobileCashierPermissionRow } from '../shared/mobile/admin-types'
+import { MOBILE_CASHIER_ROLES } from '../shared/mobile/admin-types'
+import { rolesWith } from '../../packages/core/src/index'
+import { pagesForRole } from '../shared/auth/policy'
 
 /**
  * These tests drive the Admin phone's service layer against a real SQLite database and the real desktop
@@ -30,6 +35,9 @@ import type { ProductDraft } from '../shared/inventory/types'
 
 const ADMIN_ID = 'user-admin'
 const CASHIER_ID = 'user-cashier'
+const ACCOUNT_ID = 'user-account'
+const USER_ID = 'user-user'
+const SUPERVISOR_ID = 'user-supervisor'
 
 /** The approvals queue takes a full user row, so the requests are raised as the cashier the queue knows. */
 const CASHIER_USER = {
@@ -55,6 +63,14 @@ interface Harness {
   approvals: ApprovalQueueService
   admin: AuthenticatedPrincipal
   cashier: AuthenticatedPrincipal
+  /**
+   * Put a person on the shop with a role of the test's choosing, straight into the database.
+   *
+   * The route reads people through the real UserService, so what matters is the stored row. No `user_permissions` row
+   * is written, which is deliberate: the repository's own `COALESCE` defaults then decide the permissions, so a test
+   * cannot pass by inventing a permission shape the repository does not produce.
+   */
+  addUser(id: string, username: string, role: UserRole): void
   createProduct(overrides?: Partial<ProductDraft>): string
   close(): void
 }
@@ -80,6 +96,9 @@ async function createHarness(currencyCode = 'NGN', snapshot = license()): Promis
   const insertUser = database.prepare('INSERT INTO users (id, username, password_hash, role, full_name, is_active) VALUES (?, ?, ?, ?, ?, 1)')
   insertUser.run(ADMIN_ID, 'admin', adminHash, 'ADMIN', 'Tunde Bakare')
   insertUser.run(CASHIER_ID, 'amaka', 'not-a-real-hash', 'CASHIER', 'Amaka Obi')
+  const addUser = (id: string, username: string, role: UserRole): void => {
+    insertUser.run(id, username, 'not-a-real-hash', role, username.toUpperCase())
+  }
 
   const inventory = new ProductInventoryService(database, repository, { deviceName: 'SHOP-PC' })
   const approvals = new ApprovalQueueService(database)
@@ -133,6 +152,7 @@ async function createHarness(currencyCode = 'NGN', snapshot = license()): Promis
     approvals,
     admin: { userId: ADMIN_ID, username: 'admin', role: 'ADMIN' },
     cashier: { userId: CASHIER_ID, username: 'amaka', role: 'CASHIER' },
+    addUser,
     createProduct,
     close: () => database.close(),
   }
@@ -273,7 +293,7 @@ describe('the Admin phone surface', () => {
     try {
       const before = h.surface.service.cashierPermissions(h.admin)
       expect(before.cashiers).toHaveLength(1)
-      expect(before.cashiers[0]!.role).toBe('CASHIER')
+      expect(before.cashiers[0]!.role).toBe('USER')
 
       await expect(h.surface.service.setCashierWholesale(h.admin, {
         userId: CASHIER_ID, allowWholesale: false, adminPassword: '',
@@ -291,6 +311,119 @@ describe('the Admin phone surface', () => {
       await expect(h.surface.service.setCashierWholesale(h.admin, {
         userId: ADMIN_ID, allowWholesale: false, adminPassword: 'correct-horse-battery',
       })).rejects.toThrow(/Only a Cashier/iu)
+    } finally {
+      h.close()
+    }
+  })
+
+  /**
+   * The cashier list used to be `user.role === 'CASHIER' || user.role === 'SUPERVISOR'`.
+   *
+   * CASHIER is a deprecated stored value that no screen can create — `ASSIGNABLE_ROLES` omits it, and migration 016's
+   * own comment says "new rows never write it" — so every shop set up after the client/server split stores its till
+   * staff as USER and ACCOUNT, and the Admin's phone listed none of them. The screen then read "No cashier accounts on
+   * this shop yet. Add them on the desktop." to a person who had just done exactly that, and toggling one was refused
+   * with "Only a Cashier's wholesale permission can be changed from the phone."
+   *
+   * These tests put the roles a real shop has into a real database and assert who the phone shows and who it will
+   * edit. The list is derived from the capability that decides who can sell, so it cannot drift from the till.
+   */
+  it('lists exactly the roles that can sell at a till, minus the Admin holding the phone', () => {
+    // `MOBILE_CASHIER_ROLES` is written out so the wire type stays exact. This is what stops the written-out set from
+    // becoming a second, drifting copy of the rule: it must equal the roles the capability module says can build an
+    // order, less the Admin — who holds the phone and whom `setCashierWholesale` refuses to edit. Give a new role the
+    // till and this fails until the phone is told about it; take the till away from one and it fails the same way.
+    expect([...MOBILE_CASHIER_ROLES]).toEqual(rolesWith('build_order').filter((role) => role !== 'ADMIN'))
+    // And the two agree with the pages the till actually appears on, in every edition.
+    for (const edition of ['PHARMACY', 'SUPERMARKET', 'BOTH'] as const) {
+      for (const role of MOBILE_CASHIER_ROLES) {
+        expect(pagesForRole(role, edition), `${role} in the ${edition} edition`).toContain('pos')
+      }
+      expect(pagesForRole('SUPERVISOR', edition), `a Supervisor in the ${edition} edition`).not.toContain('pos')
+    }
+  })
+
+  it('lists the till roles a new shop actually has, not only the deprecated alias', async () => {
+    const h = await createHarness()
+    try {
+      h.addUser(ACCOUNT_ID, 'bisi', 'ACCOUNT')
+      h.addUser(USER_ID, 'chidi', 'USER')
+      h.addUser(SUPERVISOR_ID, 'sade', 'SUPERVISOR')
+
+      const rows = h.surface.service.cashierPermissions(h.admin).cashiers
+      const ids = rows.map((row) => row.id).sort()
+
+      // The two roles that run a till below the Admin, plus the harness's legacy row.
+      expect(ids).toEqual([ACCOUNT_ID, CASHIER_ID, USER_ID].sort())
+      // The Admin is not offered a toggle the route would refuse, and a Supervisor cannot open the till in any
+      // edition, so there is no wholesale permission of theirs to turn on or off.
+      expect(ids, 'no Admin').not.toContain(ADMIN_ID)
+      expect(ids, 'no Supervisor').not.toContain(SUPERVISOR_ID)
+      expect(rows.find((row) => row.id === ACCOUNT_ID)!.role).toBe('ACCOUNT')
+      expect(rows.find((row) => row.id === USER_ID)!.role).toBe('USER')
+    } finally {
+      h.close()
+    }
+  })
+
+  it('reads a legacy CASHIER row as the USER it resolves to, and still edits it', async () => {
+    const h = await createHarness()
+    try {
+      // Migration 016 deliberately left upgraded shops' CASHIER rows alone, so the phone has to read one rather than
+      // strand the person. The wire carries the resolved role: the deprecated value is not sent to a phone at all.
+      const before = h.surface.service.cashierPermissions(h.admin).cashiers
+      expect(before).toHaveLength(1)
+      expect(before[0]!.id).toBe(CASHIER_ID)
+      expect(before[0]!.role).toBe('USER')
+
+      const after = await h.surface.service.setCashierWholesale(h.admin, {
+        userId: CASHIER_ID, allowWholesale: false, adminPassword: 'correct-horse-battery',
+      })
+      expect(after.cashiers[0]!.allowWholesale).toBe(false)
+    } finally {
+      h.close()
+    }
+  })
+
+  it('lets the Admin turn wholesale on and off for an Account, the role the brief makes the till role', async () => {
+    const h = await createHarness()
+    try {
+      h.addUser(ACCOUNT_ID, 'bisi', 'ACCOUNT')
+      // Found by id, not by position: the harness's own cashier is on the list too and the order is the database's.
+      const rowOf = (list: ReturnType<typeof h.surface.service.cashierPermissions>): MobileCashierPermissionRow => {
+        const row = list.cashiers.find((candidate) => candidate.id === ACCOUNT_ID)
+        if (!row) throw new Error('the phone did not list the Account at all')
+        return row
+      }
+      // The repository's own default for a person with no permissions row.
+      expect(rowOf(h.surface.service.cashierPermissions(h.admin)).allowWholesale).toBe(true)
+
+      const off = await h.surface.service.setCashierWholesale(h.admin, {
+        userId: ACCOUNT_ID, allowWholesale: false, adminPassword: 'correct-horse-battery',
+      })
+      expect(rowOf(off).allowWholesale).toBe(false)
+
+      // And back again, so the toggle is not a one-way latch that only ever looks broken.
+      const on = await h.surface.service.setCashierWholesale(h.admin, {
+        userId: ACCOUNT_ID, allowWholesale: true, adminPassword: 'correct-horse-battery',
+      })
+      expect(rowOf(on).allowWholesale).toBe(true)
+      expect(rowOf(on).role).toBe('ACCOUNT')
+      // The other person on the list is untouched by somebody else's toggle.
+      expect(on.cashiers.find((row) => row.id === CASHIER_ID)!.allowWholesale).toBe(true)
+    } finally {
+      h.close()
+    }
+  })
+
+  it('refuses a Supervisor, who cannot open the till, and does not list them', async () => {
+    const h = await createHarness()
+    try {
+      h.addUser(SUPERVISOR_ID, 'sade', 'SUPERVISOR')
+      expect(h.surface.service.cashierPermissions(h.admin).cashiers.map((row) => row.id)).not.toContain(SUPERVISOR_ID)
+      await expect(h.surface.service.setCashierWholesale(h.admin, {
+        userId: SUPERVISOR_ID, allowWholesale: true, adminPassword: 'correct-horse-battery',
+      })).rejects.toThrow(/wholesale permission can be changed from the phone/iu)
     } finally {
       h.close()
     }

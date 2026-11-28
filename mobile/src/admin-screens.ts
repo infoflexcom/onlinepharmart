@@ -1143,7 +1143,10 @@ function cashierRow(row: MobileCashierPermissionRow, toggle: (row: MobileCashier
   const text = el('div', 'row__text')
   text.append(
     el('strong', 'row__title', row.fullName || row.username),
-    el('span', 'row__detail', `${row.role === 'SUPERVISOR' ? 'Supervisor' : 'Cashier'} · ${row.username}${row.isActive ? '' : ' · inactive'}`),
+    // An Account is not a cashier, and the desktop's own seats screen calls that role 'Account' — so the row says which
+    // of the two till roles this person is rather than labelling everybody on the list the same. It used to ask
+    // `row.role === 'SUPERVISOR'`, a role the list can no longer contain.
+    el('span', 'row__detail', `${row.role === 'ACCOUNT' ? 'Account' : 'Cashier'} · ${row.username}${row.isActive ? '' : ' · inactive'}`),
   )
   head.append(text, el('span', `tag ${row.allowWholesale ? 'tag--ok' : 'tag--muted'}`, row.allowWholesale ? 'Wholesale on' : 'Wholesale off'))
   item.append(head)

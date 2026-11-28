@@ -1836,3 +1836,54 @@ live, because they were written once and never revisited. And an unreachable bra
 a `page === 'pos'` summary that could not render, because the till is answered earlier in the chain for every role, and
 whose own sentence — "delivered in their later product phase" — would have been false if it ever had. Untestable code can
 only be wrong, so it was removed with a comment saying what to write instead if the till's entry ever grows a role gate.
+
+## A rule written down four times and enforced nowhere
+
+The deprecated `CASHIER` value has four statements of the same rule in the product. `packages/core/src/roles.ts` calls
+the alias "Read-only: never written by new code". Migration 016's comment on the column's CHECK says "new rows never
+write it". `SCHEMA.md` says it "resolves to `USER` and is never written by new code". And `ASSIGNABLE_ROLES` exists, per
+its own doc comment, to keep the alias out of the creation form.
+
+Three places wrote it anyway. The demonstration-data seeder created two `CASHIER` users, through the repository, which
+does no role validation at all. The browser preview's `createUser` validated the password and the username and not the
+role. And the one validator that could have stopped either of them — `validateRoleForEdition` — exempted the alias, with
+a comment explaining the exemption as a way for "an existing shop to re-save an untouched account", which is an *update*
+concern, in a function called from `createUser` as well as `updateUser`. So the only place that could have stopped a new
+deprecated row was the only place that allowed it.
+
+The consequence was not theoretical, and it was hidden by the seeder. The Admin's phone lists the people whose wholesale
+permission can be turned on or off, and it listed them with `user.role === 'CASHIER' || user.role === 'SUPERVISOR'`. A
+shop set up after the client/server split stores its till staff as `USER` and `ACCOUNT`, so that list was empty and the
+screen read "No cashier accounts on this shop yet. Add them on the desktop." to a person who had just done exactly that;
+toggling one of them was refused with "Only a Cashier's wholesale permission can be changed from the phone." Loading
+demonstration data made the screen work, because the seeder wrote the very value the filter looked for — two defects
+covering for each other, and the demo is the path most likely to be exercised. The same list also offered a Supervisor,
+who has not been able to open a till in any edition since that split, an edit that could never matter.
+
+Two of the three writes are now impossible rather than merely absent. `defaultPermissions` takes a `Role`, not any value
+the column can hold, so the alias cannot be asked about; the seeder's plan is typed `AssignableRole`; and creation and
+update are validated as the two different questions they are — creation accepts exactly the four roles the form offers,
+update still accepts a row that already holds the alias, because the migration deliberately left upgraded shops' rows
+alone and correcting somebody's name must not force a change of role on them.
+
+`defaultPermissions` also gave the alias a perk: `allowWholesale: role === 'CASHIER'` made the deprecated value the one
+non-Admin role that started out able to sell wholesale, and the `USER` it resolves to could not. Two people doing the
+same job began with different rights depending on whether their row had been upgraded. Every non-Admin default is now the
+same conservative set, and a permission can only arrive by being granted.
+
+The phone's list is derived: `MOBILE_CASHIER_ROLES` is written out so the wire type stays exact, and a test asserts it
+equals `rolesWith('build_order')` minus the Admin — who holds the phone and whom the route refuses to edit. Give a new
+role the till and that test fails until the phone is told about it.
+
+The same hunt found two role gates in the preview that were written out rather than derived. The one that decides a sale
+approval refused only a `CASHIER`, so an Account, a User and a Supervisor could decide anything in the queue while the
+refusal they would have seen said "Only an Admin can decide this request." It is the sibling of the returns decision
+fixed earlier, and it was missed then. The one that gates printing was a copy of `print_documents` that happened to
+refuse the right people for every role a shop can create: reverting it faithfully survives every test, so it is recorded
+here as normalisation and not as a fix, and the difference is worth keeping straight — a change that no test can see is
+not a change that was broken.
+
+The habit: a rule in a comment is not a rule. When a document says a value is never written, the check is a grep for the
+value being *stored*, and the places to look are the seeders, the fixtures and the validators, because those are the
+paths that never go through a screen. And where a value must stay readable, make the read path the only one that can
+name it — a parameter typed to the four real roles stops the next seeder at compile time, which a comment did not.

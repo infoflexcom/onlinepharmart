@@ -4,7 +4,7 @@ import type { CurrencyDefinition } from '../currency/catalog'
 import { formatMoney } from '../currency/money'
 import { fromMinor, toMinor } from '../currency/parse'
 import type { Edition } from '../editions'
-import type { PublicUser } from '../shared/auth/types'
+import type { AssignableRole, PublicUser } from '../shared/auth/types'
 import { defaultPermissions } from '../shared/auth/policy'
 import type { DemoDatasetState, DemoLoadResult } from '../shared/demo/types'
 import type { ShopRepository } from './contracts/shop-repository'
@@ -365,9 +365,20 @@ export class DemoDataService {
     const cashierOn = 'demo.cashier.on'
     const cashierOff = 'demo.cashier.off'
     const supervisor = 'demo.supervisor'
-    const plan: Array<{ username: string; fullName: string; role: PublicUser['role']; permissions: ReturnType<typeof defaultPermissions> }> = [
-      { username: cashierOn, fullName: 'Demo Cashier (wholesale on)', role: 'CASHIER', permissions: { ...defaultPermissions('CASHIER'), allowWholesale: true, maxDiscountBasisPoints: 500 } },
-      { username: cashierOff, fullName: 'Demo Cashier (wholesale off)', role: 'CASHIER', permissions: { ...defaultPermissions('CASHIER'), allowWholesale: false, maxDiscountBasisPoints: 0 } },
+    /**
+     * The plan's role is an `AssignableRole`, not any value the column can hold, so this cannot write the deprecated
+     * CASHIER alias again — which it did, through the repository, and the repository does no role validation at all.
+     * `roles.ts` calls the alias read-only and "never written by new code", and migration 016 says "new rows never
+     * write it": loading demonstration data was putting it into a live shop's `users.role`, and every screen then had
+     * to `resolveRole` before asking a capability, because `can('CASHIER', ...)` throws.
+     *
+     * Both lines set `allowWholesale` and `maxDiscountBasisPoints` explicitly, so moving them from CASHIER to USER
+     * changes no permission: `defaultPermissions` differs between the two only in `allowWholesale`, which is
+     * overridden here.
+     */
+    const plan: Array<{ username: string; fullName: string; role: AssignableRole; permissions: ReturnType<typeof defaultPermissions> }> = [
+      { username: cashierOn, fullName: 'Demo Cashier (wholesale on)', role: 'USER', permissions: { ...defaultPermissions('USER'), allowWholesale: true, maxDiscountBasisPoints: 500 } },
+      { username: cashierOff, fullName: 'Demo Cashier (wholesale off)', role: 'USER', permissions: { ...defaultPermissions('USER'), allowWholesale: false, maxDiscountBasisPoints: 0 } },
     ]
     // A Supervisor only exists in the supermarket edition, and the user service refuses one elsewhere. Ask
     // for it only where it is legal rather than creating a role the host will not honour.

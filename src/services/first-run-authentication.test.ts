@@ -105,13 +105,16 @@ function inventoryProductDraft(overrides: Partial<ProductDraft> = {}): ProductDr
   }
 }
 
-function cashierInput(username: string, permissions: UserPermissions = defaultPermissions('CASHIER')): CreateUserInput {
+function cashierInput(username: string, permissions: UserPermissions = defaultPermissions('USER')): CreateUserInput {
   return {
     fullName: username === 'cashier.on' ? 'Cashier One' : username === 'cashier.off' ? 'Cashier Two' : username,
     username,
     password: CASHIER_PASSWORD,
     confirmPassword: CASHIER_PASSWORD,
-    role: 'CASHIER',
+    // USER, not the deprecated CASHIER alias: this input is handed to `createUser`, which refuses the alias now that
+    // creation and update are validated separately. The word "cashier" in these fixtures is the job, and USER is the
+    // role that does it.
+    role: 'USER',
     permissions,
   }
 }
@@ -212,7 +215,7 @@ describe('first-run setup and authentication phase', () => {
   it('locks after five failures, rejects overlong bcrypt suffixes, and audits login outcomes', async () => {
     const fixture = createFixture()
     try {
-      const permissions = defaultPermissions('CASHIER')
+      const permissions = defaultPermissions('USER')
       const hash = await bcryptHash(CASHIER_PASSWORD, 4)
       fixture.users.createUser({
         id: 'auth-cashier', fullName: 'Cashier User', username: 'cashier', passwordHash: hash,
@@ -263,12 +266,17 @@ describe('first-run setup and authentication phase', () => {
       // These are ACCOUNTs, not the deprecated CASHIER. The brief gives the till to ACCOUNT; a CASHIER row now resolves
       // to USER, which may build an order but may not export a product list or open reports. Using the role the brief
       // actually names keeps this test about the till rather than about the alias.
-      const cashierOn = await fixture.host.createUser(1, { ...cashierInput('cashier.on'), role: 'ACCOUNT' })
+      const cashierOn = await fixture.host.createUser(1, {
+        ...cashierInput('cashier.on'), role: 'ACCOUNT',
+        // Granted here rather than inherited: `defaultPermissions('CASHIER')` used to hand this Account wholesale
+        // because the alias was the one non-Admin role that got it, and the assertion below passed for that reason.
+        permissions: { ...defaultPermissions('ACCOUNT'), allowWholesale: true },
+      })
       const cashierOff = await fixture.host.createUser(1, {
         ...cashierInput('cashier.off'),
         role: 'ACCOUNT',
         permissions: {
-          ...defaultPermissions('CASHIER'),
+          ...defaultPermissions('ACCOUNT'),
           allowWholesale: false,
           maxDiscountBasisPoints: 725,
           allowCreditSales: true,
@@ -392,7 +400,7 @@ describe('first-run setup and authentication phase', () => {
       const lockedPassword = 'Lock-Test!2026'
       fixture.users.createUser({
         id: 'locked-cashier', fullName: 'Locked Cashier', username: 'locked.cashier',
-        passwordHash: await bcryptHash(lockedPassword, 4), role: 'CASHIER', permissions: defaultPermissions('CASHIER'),
+        passwordHash: await bcryptHash(lockedPassword, 4), role: 'CASHIER', permissions: defaultPermissions('USER'),
       })
       for (let attempt = 0; attempt < 5; attempt += 1) {
         await expect(fixture.host.login(5, { username: 'locked.cashier', password: 'Wrong-Password!1' })).rejects.toThrow(/unable to sign in/i)

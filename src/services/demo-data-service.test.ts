@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
+import { isAssignableRole } from '../shared/auth/types'
 import { getCurrency } from '../currency/catalog'
 import { formatMoney, defaultDisplayOptions } from '../currency/money'
 import { migrateDatabase } from '../db/migrate'
@@ -77,9 +78,20 @@ describe('optional demonstration data', () => {
 
       const users = h.database.prepare("SELECT username, role FROM users WHERE id LIKE 'demo-%' ORDER BY username").all()
       expect(users).toEqual([
-        { username: 'demo.cashier.off', role: 'CASHIER' },
-        { username: 'demo.cashier.on', role: 'CASHIER' },
+        { username: 'demo.cashier.off', role: 'USER' },
+        { username: 'demo.cashier.on', role: 'USER' },
       ])
+      /**
+       * CASHIER is a deprecated stored value: `roles.ts` calls it read-only and "never written by new code", migration
+       * 016 says "new rows never write it", and `ASSIGNABLE_ROLES` keeps it out of the creation form. The seeder used to
+       * write it anyway, through the repository, which does no role validation at all — so loading demonstration data
+       * put the alias into a live shop's `users.role` and every screen then had to `resolveRole` before asking a
+       * capability, because `can('CASHIER', ...)` throws. Read the column back rather than trusting the plan object:
+       * this is what the database actually holds.
+       */
+      expect(h.database.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'CASHIER'").get()).toEqual({ count: 0 })
+      // Every demo row is a role the creation form would accept, so nothing here is a value only an upgrade can explain.
+      for (const row of users as Array<{ role: string }>) expect(isAssignableRole(row.role), row.role).toBe(true)
       const on = h.database.prepare(`
         SELECT p.allow_wholesale AS wholesale FROM user_permissions p JOIN users u ON u.id = p.user_id WHERE u.username = 'demo.cashier.on'
       `).get() as { wholesale: number }
@@ -185,7 +197,7 @@ describe('optional demonstration data', () => {
   it('refuses a non-Admin and an unactivated host', () => {
     const h = createHarness('NGN', 'PHARMACY')
     try {
-      const cashier: PublicUser = { ...admin('user-cashier'), role: 'CASHIER', permissions: defaultPermissions('CASHIER') }
+      const cashier: PublicUser = { ...admin('user-cashier'), role: 'USER', permissions: defaultPermissions('USER') }
       expect(() => h.demo.load(cashier)).toThrow(/Only an Admin/iu)
       expect(() => h.demo.remove(cashier)).toThrow(/Only an Admin/iu)
     } finally {
@@ -255,7 +267,7 @@ describe('the demonstration catalogue through the desktop host', () => {
         h.shopService, () => NOW, '0.1.0',
       )
       // The service refuses rather than the controller, so a future caller cannot slip round the rule.
-      const cashier: PublicUser = { ...admin('user-cashier'), role: 'CASHIER', permissions: defaultPermissions('CASHIER') }
+      const cashier: PublicUser = { ...admin('user-cashier'), role: 'USER', permissions: defaultPermissions('USER') }
       expect(() => h.demo.load(cashier)).toThrow(/Only an Admin/iu)
       expect(() => h.demo.remove(cashier)).toThrow(/Only an Admin/iu)
       const result = h.demo.load(admin())
