@@ -11,6 +11,7 @@ import {
 } from '@shared/orders/types'
 import type { PrintLogEntry } from '../../../services/print-gate-service'
 import { can } from '../../../../packages/core/src/capabilities'
+import { resolveRole } from '../../../../packages/core/src/roles'
 import { PosReceiptDocument } from './PosReceiptDocument'
 import './orders.css'
 
@@ -83,13 +84,16 @@ function message(caught: unknown): string {
 export function OrderWorkflow({ bridge, bootstrap, user }: Props) {
   const currency = bootstrap.settings.currency
   const display = bootstrap.settings.display
-  const role = user.role === 'CASHIER' ? 'USER' : user.role
+  // The role the capability set knows. `users.role` may still hold the deprecated CASHIER value, which `resolveRole`
+  // maps to USER; `can` throws on a role it has never heard of, so normalizing is not tidiness. A role this cannot read
+  // is offered nothing, which is the safe direction.
+  const role = resolveRole(user.role)
   // Every one of these is derived from the same capability sets the Server enforces, so the screen cannot offer
   // something the Server would refuse, and cannot hide something the Server would allow.
-  const canBuild = can(role, 'build_order')
-  const canPay = can(role, 'take_payment')
-  const canPrint = can(role, 'print_documents')
-  const canAudit = can(role, 'view_audit')
+  const canBuild = role !== null && can(role, 'build_order')
+  const canPay = role !== null && can(role, 'take_payment')
+  const canPrint = role !== null && can(role, 'print_documents')
+  const canAudit = role !== null && can(role, 'view_audit')
 
   const [catalog, setCatalog] = useState<ProductRecord[]>([])
   const [search, setSearch] = useState('')

@@ -76,7 +76,7 @@ describe('the approvals queue panel', () => {
 
   it('tells a cashier to wait rather than offering buttons they cannot use', () => {
     const markup = renderToStaticMarkup(<ApprovalsPanel bridge={bridge([request()])} currency={NGN} canDecide={false} initialPending={[request()]} />)
-    expect(markup).toContain('Waiting for an Admin or Supervisor')
+    expect(markup).toContain('Waiting for the Admin')
   })
 
   it('keeps the shop settings import stable for the fixture currency', () => {

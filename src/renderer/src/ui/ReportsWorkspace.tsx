@@ -12,6 +12,7 @@ import type {
   ReportSectionId,
 } from '@shared/reports/types'
 import { can } from '../../../../packages/core/src/capabilities'
+import { resolveRole } from '../../../../packages/core/src/roles'
 import { DebtorPaymentPanel } from './DebtorPaymentPanel'
 
 interface Props {
@@ -58,7 +59,11 @@ export function ReportsWorkspace({ bridge, bootstrap, user, initialSection = 'su
   // Derived from the same capability set the Server enforces, so the screen cannot offer a control the Server would
   // refuse. Settling a balance moves money and a customer's credit at once, which is why it is a capability of its own
   // rather than something anybody who can read a report may do.
-  const mayRecordDebtorPayment = can(user.role === 'CASHIER' ? 'USER' : user.role, 'record_debtor_payment')
+  // `resolveRole` rather than an inline alias check: the mapping of the deprecated CASHIER value belongs to the module
+  // that defines it, and a second spelling of it here is how a screen ends up asking about a role `can` has never
+  // heard of. A role this cannot read is offered nothing.
+  const viewerRole = resolveRole(user.role)
+  const mayRecordDebtorPayment = viewerRole !== null && can(viewerRole, 'record_debtor_payment')
 
   const periodInput = useMemo(() => ({ period, date: period === 'DAY' ? day : month }), [period, day, month])
   const showPharmacy = bootstrap.setupContext.edition === 'PHARMACY' || bootstrap.setupContext.edition === 'BOTH'

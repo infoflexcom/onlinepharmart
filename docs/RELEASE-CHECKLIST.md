@@ -868,8 +868,16 @@ a second PC, or the vendor's signing key, and are written down so they cannot be
   off-screen), the three modals, and the badges at 125% scaling.
 - [ ] **`needs manual check on real hardware` — the limits modal accepts and holds real values.** Set a 12.5% discount
   ceiling and a return limit on an Account, save, reopen, and confirm both came back. Then ring up a sale above the
-  ceiling and confirm it is refused at the till, which is the only place that proves the limit reaches the sale and not
-  merely the screen.
+  ceiling and confirm the till states the ceiling, holds the sale and asks the Admin — since Phase 18 an over-cap
+  discount raises a request rather than being refused — which is the only place that proves the limit reaches the sale
+  and not merely the screen.
+- [ ] **`needs manual check on real hardware` — the Returns screen offers decisions only to the Admin.** Sign in as an
+  Account, raise a return above that Account's own limit, and confirm three things: the confirmation says the return is
+  waiting for the Admin and names no other role, the Account has no Approve or Reject control anywhere on the page, and
+  the queue panel says **Waiting for the Admin**. Then sign in as the Admin and confirm both controls are present and
+  that approving completes the return and restocks a resellable item. A Supervisor cannot open Returns in any edition,
+  so for that role the check is only that the navigation entry is absent — the screen used to render a full approval
+  section for a Supervisor, with buttons the Server refuses.
 - [ ] **`needs manual check on real hardware` — deactivating a seat stops that person mid-shift.** Sign in on a client PC
   as an Account, deactivate the seat from the server, and confirm the till refuses the next action immediately rather
   than at the idle timeout. Reactivate and confirm the person must sign in again rather than resuming where they were.

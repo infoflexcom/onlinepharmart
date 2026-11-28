@@ -14,6 +14,8 @@ import type {
   ReturnType as ReturnKind,
 } from '@shared/returns/types'
 import { ReturnNoteDocument, returnDocumentText } from './ReturnNoteDocument'
+import { can } from '../../../../packages/core/src/capabilities'
+import { resolveRole } from '../../../../packages/core/src/roles'
 
 interface Props {
   bridge: InfoflexBridge
@@ -49,7 +51,22 @@ const DOCUMENT_LAYOUTS: Array<{ value: ReturnDocumentLayout; label: string }> = 
 
 export function ReturnsWorkspace({ bridge, bootstrap, user }: Props) {
   const pharmacy = bootstrap.setupContext.edition === 'PHARMACY' || bootstrap.setupContext.edition === 'BOTH'
-  const canApprove = user.role === 'ADMIN' || user.role === 'SUPERVISOR'
+  /**
+   * Whether this person may decide a return above somebody's limit.
+   *
+   * Read from the capability set the Server enforces rather than spelled out here. It used to be
+   * `user.role === 'ADMIN' || user.role === 'SUPERVISOR'`, which handed a Supervisor a whole approval section with live
+   * Approve and Reject buttons — and `ReturnService.resolveApproval` refuses everybody but the Admin, as does the IPC
+   * policy row for `ipc:returns:resolve-approval`. The Supervisor became audit-only when the product split into Server
+   * and clients; this screen kept the older answer, so the role was offered work it could never do and the cashier who
+   * raised the return was sent to find somebody who could not decide it.
+   *
+   * `resolveRole` maps the deprecated CASHIER value the `users.role` column may still hold, because `can` knows only
+   * the live roles and throws on one it has never heard of. A role this cannot read decides nothing, which is the safe
+   * direction: an unreadable role is not a permission.
+   */
+  const role = resolveRole(user.role)
+  const canApprove = role !== null && can(role, 'approve_money')
   const [receiptInput, setReceiptInput] = useState('')
   const [sale, setSale] = useState<ReturnSaleRecord | null>(null)
   const [draftLines, setDraftLines] = useState<Record<string, ReturnDraftLine>>({})
@@ -134,7 +151,7 @@ export function ReturnsWorkspace({ bridge, bootstrap, user }: Props) {
         setDocument(result)
         setMessage(`${result.returnNumber} completed for ${formatMoney(result.totalMinor, result.currency, result.display)}.`)
       } else {
-        setMessage(`${result.returnNumber} is pending Admin/Supervisor approval. No refund or stock change has been applied yet.`)
+        setMessage(`${result.returnNumber} is waiting for the Admin to approve it. No refund or stock change has been applied yet.`)
       }
       await refreshHistory()
     } catch (caught) {
@@ -274,7 +291,7 @@ export function ReturnsWorkspace({ bridge, bootstrap, user }: Props) {
       </section>}
 
       {canApprove && <section className="management-card">
-        <div className="management-card__header"><div><span className="eyebrow eyebrow--gold">APPROVAL QUEUE</span><h3>Returns awaiting approval</h3><p>Above-limit requests have no stock, payment, or loyalty effect until an Admin or Supervisor approves them. Mobile approvals are Admin-only.</p></div><span className="inventory-count">{pending.length} pending</span></div>
+        <div className="management-card__header"><div><span className="eyebrow eyebrow--gold">APPROVAL QUEUE</span><h3>Returns awaiting approval</h3><p>Above-limit requests have no stock, payment, or loyalty effect until the Admin approves them, here or from the phone.</p></div><span className="inventory-count">{pending.length} pending</span></div>
         {pending.length === 0 ? <p className="empty-list">No return approvals are waiting.</p> : <div className="return-approval-list">{pending.map((record) => <div className="return-approval-row" key={record.id}>
           <div><strong>{record.returnNumber} · {record.receiptNumber}</strong><small>{record.cashier} · {reasonLabel(record.reason)} · {new Date(record.createdAt).toLocaleString()}</small></div>
           <bdi dir="ltr">{formatMoney(record.totalMinor, record.currency, record.display)}</bdi>

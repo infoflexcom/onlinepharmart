@@ -7,7 +7,7 @@ import type { CurrencyDefinition } from '@shared/currency/catalog'
 interface Props {
   bridge: InfoflexBridge
   currency: CurrencyDefinition
-  /** Only an Admin or Supervisor can decide; the queue says so too, and the host enforces it. */
+  /** Whether this person may decide a request. Only an Admin may, and the host enforces that independently. */
   canDecide: boolean
   /** How often to re-read the queue so a cashier's screen updates without pressing Refresh. */
   pollMs?: number
@@ -20,8 +20,7 @@ interface Props {
 }
 
 /**
- * The approvals queue. A cashier sees what is waiting and who is dealing with it; an Admin or Supervisor can
- * decide. It polls the host rather than relying only on the WebSocket, so a dropped connection degrades to a
+ * The approvals queue. A cashier sees what is waiting and who is dealing with it; an Admin can decide. It polls the host rather than relying only on the WebSocket, so a dropped connection degrades to a
  * short delay instead of a blank screen.
  */
 export function ApprovalsPanel({ bridge, currency, canDecide, pollMs = 5_000, initialPending, initialRecent }: Props) {
@@ -102,7 +101,7 @@ export function ApprovalsPanel({ bridge, currency, canDecide, pollMs = 5_000, in
                 <button type="button" className="mobile-access__button is-primary" disabled={busy === request.id} onClick={() => void decide(request, 'APPROVE')}>Approve</button>
                 <button type="button" className="mobile-access__button is-danger" disabled={busy === request.id} onClick={() => void decide(request, 'REJECT')}>Reject</button>
               </div>
-              : <span className="approvals__waiting">Waiting for an Admin or Supervisor</span>}
+              : <span className="approvals__waiting">Waiting for the Admin</span>}
           </li>)}
         </ul>}
 

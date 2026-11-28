@@ -1661,7 +1661,10 @@ export function createPreviewBridge(): InfoflexBridge {
     },
     async resolveReturnApproval(returnId: string | number, decision: ReturnApprovalDecision): Promise<ResolveReturnApprovalResult> {
       const user = requireReturnPage()
-      if (user.role !== 'ADMIN' && user.role !== 'SUPERVISOR') throw new Error('Only an Admin or Supervisor can approve this return.')
+      // The licensed host refuses everybody but the Admin, and says so in `ReturnService.resolveApproval`. The preview
+      // used to admit a Supervisor here — the behaviour that existed before the role became audit-only — so the demo
+      // showed a person deciding a return the product refuses. One sentence, spelled the same way in both hosts.
+      if (user.role !== 'ADMIN') throw new Error('Only the Admin can approve a return above the requester’s limit.')
       const index = previewReturns.findIndex((candidate) => candidate.id === Number(returnId))
       const record = previewReturns[index]
       if (!record || record.status !== 'PENDING') throw new Error('This return is no longer awaiting approval.')

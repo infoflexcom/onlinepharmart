@@ -223,7 +223,7 @@ describe('ReturnService', () => {
     }
   })
 
-  it('reserves above-limit requests without effects and completes atomically only after a Supervisor approval', () => {
+  it('reserves above-limit requests without effects and completes atomically only after an Admin approval', () => {
     const harness = createHarness()
     try {
       harness.database.prepare('UPDATE user_permissions SET return_limit = 100 WHERE user_id = ?').run(CASHIER.id)

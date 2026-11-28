@@ -97,7 +97,7 @@ current Admin can use. Completed by `npm run check:phase9` (typecheck, full suit
 | Network fallbacks | All LAN addresses, friendly `infoflex-<name>.local` name, hotspot guidance, and the documented reason Bluetooth is not used for mobile access | `MobileAccessPreview.test.tsx`, `keep-running.test.ts` (host-name tests) |
 | Firewall | Detects a missing/blocking rule on the Private profile, explains it in plain words, and repairs with a one-click, private-profile-only rule; a failed query never fakes "blocked" | `keep-running.test.ts` (8 firewall tests) |
 | Keep running | Tray icon with live phone count and Quit, close-hides-while-mobile-is-on, start with Windows (default on), sleep blocker held only while a phone is connected, and a written warning about sleep | `keep-running.test.ts` (7 keep-running tests) |
-| Approvals queue | DISCOUNT / CREDIT / RETURN / VOID in one queue; Admin or Supervisor decisions with conditional writes so a double decision is impossible; credit is Admin-only; live WebSocket broadcast plus polling; amounts in shop currency | `approval-queue-service.test.ts` (7), `ApprovalsPanel.test.tsx` (7) |
+| Approvals queue | DISCOUNT / CREDIT / RETURN / VOID in one queue; Admin-only decisions with conditional writes so a double decision is impossible (the Supervisor was a resolver when this was built and became audit-only in the client/server split); a question asked twice is one request, not two; live WebSocket broadcast plus polling; amounts in shop currency | `approval-queue-service.test.ts` (13), `ApprovalsPanel.test.tsx` (7) |
 | Concurrency | Optimistic locking on product/stock/purchase rows (existing) plus idempotency keys on stock adjustments and stocktakes, reusing the existing `idempotency_keys` table | `idempotency.test.ts` (8), `product-inventory-service.test.ts` |
 | Licence | An expired or suspended licence refuses every mobile login and route except the licence-status route, which answers with a licence-specific message | `admin-only-enforcement.test.ts` ("refuses every login when the licence has expired…", "reports an expired licence to the phone…") |
 | Money on the phone | Integer minor units plus the currency definition from the API; formatted on the phone, never a hard-coded symbol | `money-format.test.ts` (6) |
@@ -1747,6 +1747,37 @@ is never treated as a match: guessing that damaged bytes are the same question w
 direction is to file a new request.
 
 Six tests at the queue and two through the host cover it, and three of the eight fail against the pre-fix service.
+
+**A role that lost its authority had kept its sentences, and one screen had kept its buttons.** Following "who decides an
+over-limit return" through the product found the answer given four different ways, three of them stale.
+`ReturnService.resolveApproval` refuses everybody but the Admin and says so in a sentence that is tested; the IPC policy
+row for `ipc:returns:resolve-approval` is `entry(ADMIN, …)`; the queue's `RESOLVERS` table names the Admin for all four
+kinds; and `docs/ARCH_CHANGE_CLIENT_SERVER.md` records the Supervisor becoming audit-only as the point of the split. The
+returns screen disagreed with all of them.
+
+It computed `canApprove = user.role === 'ADMIN' || user.role === 'SUPERVISOR'` and rendered a whole approval section on
+it, so a Supervisor was offered live Approve and Reject buttons that the Server refuses. It told the cashier who raised
+an above-limit return that it was "pending Admin/Supervisor approval". It described the queue as decided by "an Admin or
+Supervisor" in one sentence and Admin-only in the next. The queue panel told everybody else it was "Waiting for an Admin
+or Supervisor". And the browser preview — the second caller that the return service's own comment warns would otherwise
+"inherit the old behaviour silently" — had done exactly that, admitting a Supervisor to a decision the licensed host
+refuses.
+
+Only the Supervisor's buttons were unreachable: the Returns page is ADMIN and ACCOUNT in all three editions, so no
+Supervisor could open the screen to be offered them. The sentences were not unreachable at all — an Account raises
+above-limit returns and reads who decides them, every day. That is worth stating plainly rather than letting the fix
+sound larger than it is: the control was dead code, the words were live and wrong, and both are now derived from the
+rule's owner instead of spelled out. The screen asks `can(resolveRole(user.role), 'approve_money')`, which agrees with
+the policy row for every stored role, and the test that says so asserts the reachability too, so widening the page gate
+fails there first.
+
+`ReturnsWorkspace` had no test; it now has 22, and eight guards were disabled one at a time and each was caught — the
+ Supervisor branch by exactly one test aimed at it. The two other screens that spelled the deprecated-role mapping inline
+(`OrderWorkflow`, `ReportsWorkspace`) now call `resolveRole`, because `can` throws on a role it has never heard of and
+three inline aliases are three chances to get that wrong. `preview-bridge-returns.test.ts` is 5 tests over the preview's
+decision path, and the one covering the Account's refusal fails against the pre-fix preview. Four documents claimed the
+Supervisor could still decide a return; those claims are corrected where they are current facts and marked as history
+where they are not.
 
 The browser preview asks this question in a different vocabulary from the licensed host — by page access, keyed to
 `take_payment`, where the host's policy row requires `record_debtor_payment` — so the relationship between the two is

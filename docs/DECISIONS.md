@@ -103,7 +103,10 @@ Phase 7 is closed on software scope; see `docs/PHASES.md`. Three hardware gates 
 - **Firewall changes are narrow and explicit.** One inbound TCP rule, one port, **Private profile only**, created only when the Admin presses "Repair firewall rule". Detection reads `Get-NetFirewallRule`/`Get-NetFirewallPortFilter`; a rule scoped to the Public profile counts as blocking because the shop LAN is private. A failed query never claims the port is blocked (that would send the owner chasing the wrong problem).
 - **The host keeps running from a tray icon.** Closing the window hides instead of quitting while mobile access is on; "Start Infoflex when Windows starts" uses the normal login-item mechanism with a `--hidden` argument, never a scheduled task or registry edit. A `powerSaveBlocker` is held only while a phone is actually connected and is released the moment it disconnects, so the PC is never left permanently awake.
 - **Bluetooth is deliberately not used for mobile access.** iPhone web apps cannot use it (no Web Bluetooth in Safari on iOS), and even where it exists the throughput and reliability are far below Wi-Fi for an approval flow. Bluetooth printers and scanners on the PC are unaffected because they are a desktop concern. This is documented on the screen as well so an owner is not left wondering.
-- **One approvals queue for four kinds of request.** `approval_requests.request_type` now carries `RETURN`, `DISCOUNT`, `CREDIT`, and `VOID`, read through a single `ApprovalQueueService` that issues conditional `UPDATE ... WHERE status = 'PENDING'` writes so two Admins pressing Approve cannot both succeed. Credit is Admin-only; returns, discounts and voids are Admin or Supervisor. The same rows feed the desktop panel and the phone, and every created or resolved request is broadcast on the existing `/api/v1/admin/events` WebSocket; the panel also polls, so a dropped socket degrades to a few seconds' delay rather than a blank screen.
+- **One approvals queue for four kinds of request.** `approval_requests.request_type` now carries `RETURN`, `DISCOUNT`, `CREDIT`, and `VOID`, read through a single `ApprovalQueueService` that issues conditional `UPDATE ... WHERE status = 'PENDING'` writes so two Admins pressing Approve cannot both succeed. Every kind is Admin-only. (Returns, discounts and voids were Admin *or Supervisor* when this queue was built; the
+  Supervisor became audit-only in the client/server split — see `docs/ARCH_CHANGE_CLIENT_SERVER.md` — and `RESOLVERS` now
+  names the Admin for all four. The screens and the preview took longer to agree; see "A role that lost its authority
+  keeps its sentences".) The same rows feed the desktop panel and the phone, and every created or resolved request is broadcast on the existing `/api/v1/admin/events` WebSocket; the panel also polls, so a dropped socket degrades to a few seconds' delay rather than a blank screen.
 - **Stock changes are idempotent, and the existing table was reused.** `IdempotencyGuard` writes into the `idempotency_keys` table from migration 1 (`route` = scope, `request_hash` = body fingerprint, `response_json` = the original answer) rather than adding a second ledger. The claim and the work share one IMMEDIATE transaction, so a concurrent retry sees the claim and is told to wait; a failure rolls the claim back so a genuine retry can proceed; reusing a key for a *different* body is refused. Optimistic locking (`row_version`/`stock_version` with `UPDATE ... WHERE row_version = ?`) already guarded concurrent *different* edits and is unchanged.
 - **Amounts on the phone are formatted on the phone.** The API returns integer minor units as strings plus the currency definition; `mobile/src/main.ts` renders them, so changing the display preferences never requires a server change and no symbol is hard-coded in the shell.
 
@@ -1774,3 +1777,30 @@ and its approval with it. Its Submit button is disabled while the request is in 
 screens are protected against a double click; what the till could not be protected against is the *instructed* second
 press — the one that happens after the first attempt has come back, with the button live again and the customer still
 standing there. That is the press this rule exists for.
+
+## A role that lost its authority keeps its sentences
+
+Making the Supervisor audit-only removed its authority in the places that enforce it: the service that resolves a return,
+the IPC policy row, the queue's resolver table. What it did not remove was every place that *describes* the rule — and
+descriptions outnumber enforcements, because each screen writes its own.
+
+The returns screen still computed `user.role === 'ADMIN' || user.role === 'SUPERVISOR'` and rendered a whole approval
+section on it. It told a cashier their return was "pending Admin/Supervisor approval". The queue panel told everybody
+else it was "Waiting for an Admin or Supervisor". The browser preview admitted a Supervisor outright — the second caller
+that the return service's own comment warns will "inherit the old behaviour silently", doing precisely that.
+
+The cost is not symmetrical, and it is worth being exact about it. The Supervisor's buttons were unreachable: the Returns
+page is ADMIN and ACCOUNT in every edition, so no Supervisor could open the screen. The *sentences* were reached every
+day by an Account, who raises above-limit returns and reads who is going to decide them — and were sent to look for a
+person who could not decide anything. A dead control is a maintenance hazard; a live sentence naming the wrong person is
+a queue of returns nobody goes and approves.
+
+The fix is not a corrected string. The screen now asks the capability set the Server enforces —
+`can(resolveRole(user.role), 'approve_money')` — so the offer and the enforcement cannot disagree, and the reachability
+is asserted beside it, so widening the page gate fails a test before it puts a control in front of a role that cannot use
+it.
+
+Two habits follow from this one. When a role loses an authority, the grep is not for the enforcement points, which the
+change already touched, but for the role's *name* in strings and in conditions — those are the ones nobody thinks to
+update. And when a screen needs to know who may do something, the answer is read from the module that decides it, not
+written next to the button; a screen that spells out a permission is a second copy of a rule that will be edited once.
