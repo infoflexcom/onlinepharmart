@@ -1779,6 +1779,21 @@ decision path, and the one covering the Account's refusal fails against the pre-
 Supervisor could still decide a return; those claims are corrected where they are current facts and marked as history
 where they are not.
 
+The same grep — the role's *name*, in conditions as well as in strings — found the list in the shell itself.
+`AppShell`'s fallback page computed `salesAllowed = user.role === 'ADMIN' || user.role === 'SUPERVISOR' ||
+user.role === 'CASHIER'` and showed "This role cannot access sales transactions." when it was false. That list was wrong
+in both directions, and unlike the Supervisor's buttons it was not dead: there is no dashboard component, so the
+fallback is the landing page for every role and also what a dozen delivered-later pages fall through to. USER and
+ACCOUNT — the two roles that run a till, whose navigation includes `pos` and for whom the shell renders the till with no
+role condition at all — were told on the first screen they see that they cannot sell, while SUPERVISOR, the one role with
+no `pos` page in any edition, was not told. CASHIER, the deprecated stored value, was listed while the two roles it
+became were not. It is now `can(resolveRole(user.role), 'build_order')`, and a test asserts that this agrees with
+`pagesForRole(role, edition).includes('pos')` for every role in every edition, so the note and the sidebar cannot
+describe one fact two ways. `AppShell` had no test; it has 12, and nine guards were disabled one at a time and each was
+caught. The fallback also carried a `page === 'pos'` branch that could not render — `activePage === 'pos'` is answered
+before the fallback for every role — and whose own sentence would have been false if it had, so it is gone with a comment
+saying what to do if a role gate is ever added to the till's entry.
+
 The browser preview asks this question in a different vocabulary from the licensed host — by page access, keyed to
 `take_payment`, where the host's policy row requires `record_debtor_payment` — so the relationship between the two is
 asserted in the generated permission matrix rather than left to coincidence: for every role in every edition, whatever the

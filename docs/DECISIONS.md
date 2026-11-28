@@ -1804,3 +1804,35 @@ Two habits follow from this one. When a role loses an authority, the grep is not
 change already touched, but for the role's *name* in strings and in conditions — those are the ones nobody thinks to
 update. And when a screen needs to know who may do something, the answer is read from the module that decides it, not
 written next to the button; a screen that spells out a permission is a second copy of a rule that will be edited once.
+
+## The landing page is a screen too
+
+The hunt for the returns screen's stale claims was a grep for a role's *name* rather than for the enforcement points, and
+the same grep landed on the shell — on `AppShell`, in a fallback component that no one thinks of as a screen.
+
+The fallback page computed `salesAllowed = user.role === 'ADMIN' || user.role === 'SUPERVISOR' || user.role === 'CASHIER'`
+and, when it was false, printed "This role cannot access sales transactions." Three things made this worse than the
+returns screen's copy.
+
+It was not stale. Nobody had taken selling away from USER and ACCOUNT; they had always been the roles that run a till.
+The list simply never matched the map that decides the sidebar, and nothing would have made it match later. A sentence
+that goes out of date gets noticed eventually, because someone remembers it being right. One that was never right reads
+like a fact about the product.
+
+It was not dead. There is no dashboard component: the fallback *is* the landing page, for every role, and it is also what
+a dozen delivered-later pages fall through to. So the two roles that sell were told they could not, on the first screen
+they see, while SUPERVISOR — the one role with no `pos` page in any edition — was told nothing. CASHIER, the deprecated
+stored value, was listed while the two roles it became were not.
+
+And it was one of two descriptions of a single fact. The sidebar comes from the host's page map; the note came from a list
+written beside it. The fix derives the note from `can(resolveRole(user.role), 'build_order')`, and then asserts the
+relationship instead of trusting it: for every role in every edition, that capability is true exactly when `pos` is in the
+pages the host will offer. If an edition ever drops the till but keeps the capability, or the reverse, a person reads a
+sentence contradicting their own sidebar — so that disagreement now fails a test by role and edition first.
+
+Two habits carry over. The grep for a role change is for the role's name in conditions as well as in strings, and it does
+not stop at the screens that look like the feature — the shell, the fallback and the empty state are where these lists
+live, because they were written once and never revisited. And an unreachable branch is not harmless: the fallback carried
+a `page === 'pos'` summary that could not render, because the till is answered earlier in the chain for every role, and
+whose own sentence — "delivered in their later product phase" — would have been false if it ever had. Untestable code can
+only be wrong, so it was removed with a comment saying what to write instead if the till's entry ever grows a role gate.

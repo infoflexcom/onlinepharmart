@@ -13,6 +13,8 @@ import { ReportsWorkspace } from './ReportsWorkspace'
 import { DailyAuditWorkspace } from './DailyAuditWorkspace'
 import { MobileAccessWorkspace } from './MobileAccessWorkspace'
 import { MobileApprovalWatcher } from './MobileApprovalWatcher'
+import { can } from '../../../../packages/core/src/capabilities'
+import { resolveRole } from '../../../../packages/core/src/roles'
 
 interface Props {
   bridge: InfoflexBridge
@@ -94,7 +96,22 @@ export function AppShell({ bridge, bootstrap, onLogout, onSettingsUpdated }: Pro
 }
 
 function PlaceholderPage({ page, user, bootstrap }: { page: AppPage; user: PublicUser; bootstrap: BootstrapData }) {
-  const salesAllowed = user.role === 'ADMIN' || user.role === 'SUPERVISOR' || user.role === 'CASHIER'
+  /**
+   * Who may sell, read off the capability set the Server enforces rather than written out here.
+   *
+   * This line used to be `user.role === 'ADMIN' || user.role === 'SUPERVISOR' || user.role === 'CASHIER'`, which was
+   * wrong in both directions and was not vestigial: there is no dashboard component, so this placeholder is the landing
+   * page for every role and also what a dozen delivered-later pages fall through to. USER and ACCOUNT — the roles that
+   * run a till, whose navigation includes `pos` and for whom the shell above renders PosWorkspace with no role condition
+   * at all — were told they cannot access sales transactions, on the first screen they see. SUPERVISOR, the one role
+   * with no `pos` page in any edition, was not told. And CASHIER is the deprecated stored value: a live CASHIER row was
+   * listed while the two roles it became were not.
+   *
+   * `can` throws on a role it has never heard of, and `users.role` may still hold CASHIER, so normalizing through
+   * `resolveRole` first is what keeps that person's shell rendering.
+   */
+  const role = resolveRole(user.role)
+  const salesAllowed = role !== null && can(role, 'build_order')
   return (
     <section className="shell-placeholder">
       <div className="placeholder-icon"><NavGlyph page={page} /></div>
@@ -102,7 +119,14 @@ function PlaceholderPage({ page, user, bootstrap }: { page: AppPage; user: Publi
       <h2>{pageLabel(page)}</h2>
       <p>This page is ready in the application shell. Operational {pageLabel(page).toLowerCase()} workflows are delivered in their later product phase.</p>
       {page === 'dashboard' && <div className="dashboard-summary"><div><span>Store</span><strong>{bootstrap.settings.profile.name}</strong></div><div><span>Currency</span><strong>{bootstrap.settings.currency.code} · {formatMoney(123456789n, bootstrap.settings.currency, bootstrap.settings.display)}</strong></div><div><span>Signed in as</span><strong>{user.fullName} · {roleLabel(user.role)}</strong></div></div>}
-      {page === 'pos' && <div className="dashboard-summary"><div><span>Retail sales</span><strong>Desktop only</strong></div><div><span>Wholesale permission</span><strong>{user.role === 'ADMIN' ? 'Enabled' : user.permissions.allowWholesale ? 'Enabled' : 'Disabled'}</strong></div><div><span>Current amount style</span><strong>{bootstrap.settings.display.amountDisplay === 'symbol' ? 'Currency symbol' : 'ISO / custom code'}</strong></div></div>}
+      {/*
+        There was a `page === 'pos'` branch here, summarising the till with "Retail sales — Desktop only". It could not
+        render: `activePage === 'pos'` is answered in the chain above, for every role, before this fallback is reached —
+        and if it ever did render its own sentence would be false, because the till is delivered, not "delivered in
+        their later product phase". An unreachable branch cannot be tested, so it can only be wrong; if a role gate is
+        ever added to the pos entry above, write the fallback for the refused role deliberately rather than inheriting
+        this one.
+      */}
       {!salesAllowed && <p className="access-note">This role cannot access sales transactions.</p>}
     </section>
   )

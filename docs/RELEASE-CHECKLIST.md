@@ -878,6 +878,12 @@ a second PC, or the vendor's signing key, and are written down so they cannot be
   that approving completes the return and restocks a resellable item. A Supervisor cannot open Returns in any edition,
   so for that role the check is only that the navigation entry is absent — the screen used to render a full approval
   section for a Supervisor, with buttons the Server refuses.
+- [ ] **`needs manual check on real hardware` — the dashboard does not tell a cashier they cannot sell.** Sign in as a
+  Cashier (the USER role) and as an Account, and on the landing page confirm POS is in the sidebar, that it opens the
+  till, and that nowhere on the page does it say **This role cannot access sales transactions.** Then sign in as a
+  Supervisor and confirm the opposite on both counts: no POS in the sidebar, and that sentence present. The note is
+  derived from the same capability the Server enforces and is asserted to agree with the sidebar for every role in every
+  edition, so this check is about the words on the real screen rather than about the rule.
 - [ ] **`needs manual check on real hardware` — deactivating a seat stops that person mid-shift.** Sign in on a client PC
   as an Account, deactivate the seat from the server, and confirm the till refuses the next action immediately rather
   than at the idle timeout. Reactivate and confirm the person must sign in again rather than resuming where they were.
