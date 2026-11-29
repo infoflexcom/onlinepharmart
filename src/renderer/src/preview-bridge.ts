@@ -1,6 +1,6 @@
 import { compare as bcryptCompare, hash as bcryptHash } from 'bcryptjs'
 import type { InfoflexBridge } from '@shared/bridge'
-import type { AppPage, CreateUserInput, PublicUser, UpdateUserInput } from '@shared/auth/types'
+import type { AppPage, AssignableRole, CreateUserInput, PublicUser, UpdateUserInput } from '@shared/auth/types'
 import { isAssignableRole } from '@shared/auth/types'
 import { defaultPermissions, canAccessPageForRole } from '@shared/auth/policy'
 import { DEFAULT_CURRENCY_CODE, getCurrency, createCustomCurrency } from '@shared/currency/catalog'
@@ -20,7 +20,7 @@ import type { PrintLogEntry } from '../../services/print-gate-service'
 import { drawerAdjustmentSigned, expectedDrawerCash } from '../../services/cash-drawer'
 import { actorDiscountBasisPoints, maximumDiscountFor, resolveDiscountCap, shopDiscountLimit } from '../../services/discount-cap'
 import type { DiscountCap } from '../../services/discount-cap'
-import { can, resolveRole } from '../../../packages/core/src/index'
+import { can, resolveRole, type Capability } from '../../../packages/core/src/index'
 import { createPreviewAudit } from './preview-audit'
 import { createAuditCsv } from '../../services/audit-export'
 import type {
@@ -299,9 +299,40 @@ export function createPreviewBridge(): InfoflexBridge {
     }
   }
 
+  /**
+   * Whether the signed-in person holds a capability.
+   *
+   * Six places in this file spelled the legacy mapping inline — `user.role === 'CASHIER' ? 'USER' : user.role` — and
+   * then asked `can()`. They were all correct for every role a shop can hold, which is exactly why they were worth
+   * collecting: six copies of one rule is six chances to update five of them, and `can()` throws on a value it has
+   * never heard of, so a copy that forgot the mapping would not quietly misanswer, it would break the screen.
+   *
+   * `resolveRole` answers `null` for a value that is not a role at all, and `null` holds nothing — the answer
+   * `roles.ts` asks for, since an unrecognised role must never fall through to a default that happens to be permissive.
+   * The positive questions below ("may this person see every order?") depend on that as much as the refusals do.
+   */
+  function may(user: PublicUser, capability: Capability): boolean {
+    const role = resolveRole(user.role)
+    return role !== null && can(role, capability)
+  }
+
+  /**
+   * The role a seat is shown as, through the same alias rule.
+   *
+   * The preview can only hold a role its own `createUser` accepted, and that refuses anything `ASSIGNABLE_ROLES` does
+   * not name, so this cannot answer null. It is refused out loud rather than cast anyway, for the reason
+   * `TeamService.toSeat` gives: the old spelling ended in `as const` and a cast, and a cast that hides an impossible
+   * value is worse than none, because the day it becomes possible the seats screen invents a role for a person and the
+   * Admin sizes seats against it.
+   */
+  function previewSeatRole(user: PublicUser): AssignableRole {
+    const role = resolveRole(user.role)
+    if (role === null) throw new Error(`The account "${user.username}" holds a role this product does not recognise.`)
+    return role
+  }
+
   function requireOrderRole(user: PublicUser, capability: 'build_order' | 'take_payment' | 'see_own_orders', act: string): void {
-    const role = user.role === 'CASHIER' ? 'USER' : user.role
-    if (!can(role, capability)) throw new Error(`Your role cannot ${act}.`)
+    if (!may(user, capability)) throw new Error(`Your role cannot ${act}.`)
   }
 
   /** Release an unpaid order's holds and mark it finished, the preview's equivalent of the expiry sweep. */
@@ -801,7 +832,7 @@ export function createPreviewBridge(): InfoflexBridge {
       requireAdmin()
       return {
         seats: [...accounts.values()].map(({ user, passwordSetAt }) => ({
-          id: user.id, seatNo: null, role: user.role === 'CASHIER' ? 'USER' as const : user.role,
+          id: user.id, seatNo: null, role: previewSeatRole(user),
           fullName: user.fullName, username: user.username, needsPassword: !passwordSetAt,
           isActive: user.isActive, isLocked: user.isLocked, lastLoginAt: null, lastPc: null,
           permissions: user.permissions,
@@ -1376,8 +1407,7 @@ export function createPreviewBridge(): InfoflexBridge {
       const user = requireInventoryPage('pos')
       requireOrderRole(user, 'see_own_orders', 'see your orders')
       sweepPreviewOrders(Date.now())
-      const role = user.role === 'CASHIER' ? 'USER' : user.role
-      const rows = can(role, 'take_payment') ? previewOrders : previewOrders.filter((row) => row.createdById === user.id)
+      const rows = may(user, 'take_payment') ? previewOrders : previewOrders.filter((row) => row.createdById === user.id)
       return rows.map(previewOrderView)
     },
 
@@ -1385,8 +1415,7 @@ export function createPreviewBridge(): InfoflexBridge {
       const user = requireInventoryPage('pos')
       const row = previewOrders.find((candidate) => candidate.id === orderId)
       if (!row) throw new Error('That order could not be found.')
-      const role = user.role === 'CASHIER' ? 'USER' : user.role
-      if (!can(role, 'take_payment') && row.createdById !== user.id) throw new Error('That order belongs to another picker.')
+      if (!may(user, 'take_payment') && row.createdById !== user.id) throw new Error('That order belongs to another picker.')
       return previewOrderView(row)
     },
 
@@ -1424,8 +1453,7 @@ export function createPreviewBridge(): InfoflexBridge {
       if (!row) throw new Error('That order could not be found.')
       if (row.status === 'PAID') throw new Error('That order is paid. Process a return instead — a completed sale cannot be cancelled.')
       if (row.status !== 'PENDING') throw new Error(`That order is already ${row.status.toLowerCase()}.`)
-      const role = user.role === 'CASHIER' ? 'USER' : user.role
-      if (!can(role, 'take_payment') && row.createdById !== user.id) throw new Error('That order belongs to another picker.')
+      if (!may(user, 'take_payment') && row.createdById !== user.id) throw new Error('That order belongs to another picker.')
       for (const line of row.lines) findPreviewProduct(line.productId).reservedMilli -= line.quantityMilli
       row.status = 'CANCELLED'
       row.events.push({
@@ -1501,8 +1529,7 @@ export function createPreviewBridge(): InfoflexBridge {
 
     async listPrintLog(limit = 200): Promise<PrintLogEntry[]> {
       const user = requireInventoryPage('pos')
-      const role = user.role === 'CASHIER' ? 'USER' : user.role
-      if (!can(role, 'view_audit') && !can(role, 'print_documents')) throw new Error('Your role cannot read the print log.')
+      if (!may(user, 'view_audit') && !may(user, 'print_documents')) throw new Error('Your role cannot read the print log.')
       // Rebuilt from the preview's receipts, which carry the copy count the desktop print_log would hold.
       return [...previewReceipts.values()]
         .flatMap((receipt) => Array.from({ length: receipt.printCount }, (_unused, index) => ({

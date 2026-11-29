@@ -1887,3 +1887,43 @@ The habit: a rule in a comment is not a rule. When a document says a value is ne
 value being *stored*, and the places to look are the seeders, the fixtures and the validators, because those are the
 paths that never go through a screen. And where a value must stay readable, make the read path the only one that can
 name it — a parameter typed to the four real roles stops the next seeder at compile time, which a comment did not.
+
+## A cast that hides an impossible value
+
+Round after round of this work has come back to the same shape: a rule spelled out where it is used instead of read from
+the module that owns it. The deprecated `CASHIER` alias had eleven such spellings left, in six files, after the places
+that *wrote* the value were closed. All eleven were correct for every role a shop can hold. Five of them ended in a cast.
+
+A cast is an assertion to the compiler that nothing at runtime ever checks. Where the value is then handed to `can()`,
+which looks a role up in a table of capability sets and calls `.has()` on what it finds, the runtime answer for a value
+the table has never heard of is `undefined.has()`. So `can(role as Role, capability)` does not fail safely; it fails with
+a `TypeError` wearing the clothes of a permission check.
+
+Two of the eleven gave a wrong answer rather than a crash. `canAccessPageForRole` threw out of a function whose entire
+contract is to answer true or false — and out of `pagesForRole` with it, which is only a loop over it, so the shell's
+sidebar, the host's navigation and the phone's page checks would all have thrown together. And `maySignInOnThisApp`
+spelled the mapping inline and then fell through to `return true` for anything that was not the Admin, which admitted an
+unrecognised role to a client PC. That is precisely the shape `roles.ts` warns against — a default that happens to be
+permissive — and this one was on the door.
+
+Neither is reachable today, and it is worth saying so plainly rather than letting the fix sound larger than it is: the
+column's CHECK admits five values and all five are handled. But that CHECK has been widened once already, by migration
+016, to add two roles. The day it is widened again, these are the functions that decide what the new role may open and
+whether it may sign in, and one of them would have crashed while the other waved it through.
+
+There is now one spelling. Each service that asks a capability has a single `may()` that owns both halves of the
+question — the alias rule and the answer for a value that is not a role — and `null` holds nothing. The page gate
+returns false. The door returns false.
+
+Two places have to produce a role *value* rather than a yes or no: `TeamService.toSeat`, and the seat list in the browser
+preview. Both used to cast, and both now refuse out loud. That is a deliberate asymmetry with the seat *counts*, which
+skip a row they cannot place: a count may leave an unrecognised person out and the screen still works, but a seat may not
+invent a role for them, because the Admin sizes seats against what that screen says.
+
+Twenty-two guards were disabled one at a time and nineteen were caught, including the page gate's null check, the door's,
+and each service's alias resolution. Three survive, for one reason that is worth stating rather than hiding: the null
+branch is unreachable behind the CHECK, so no test can reach it. In the preview it is unreachable twice over, because its
+own `createUser` refuses a role outside `ASSIGNABLE_ROLES`. A change no test can see is not a change that was broken —
+this round alters no behaviour a real shop can reach. What it removes is eleven copies of one rule and five casts, so the
+next role this product adds is decided in one place instead of being discovered, one screen at a time, by whatever
+happens to be written next to the button.

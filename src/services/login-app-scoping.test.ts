@@ -34,7 +34,7 @@ function fixture(app: HostApp, allowAdminOnClients = false) {
     Date.now, { app, allowAdminOnClients: () => allow },
   )
   return {
-    database, auth,
+    database, auth, users,
     setAllowAdminOnClients: (next: boolean) => { allow = next },
   }
 }
@@ -140,5 +140,70 @@ describe('a legacy CASHIER row signs in where a USER may', () => {
     await createUser(client.database, 'CASHIER', 'oldcashier')
     const user = await client.auth.login({ username: 'oldcashier', password: PASSWORD })
     expect(user.role).toBe('CASHIER')
+  })
+})
+
+/**
+ * A value in `users.role` that is not a role at all.
+ *
+ * `maySignInOnThisApp` used to spell the legacy mapping inline and then fall through to `return true` for anything that
+ * was not the Admin, so on a client PC an unrecognised role was *let in* — the exact shape `roles.ts` warns against, a
+ * default that happens to be permissive, sitting on the door. Nothing can store such a value today: the column's CHECK
+ * admits five. But that CHECK was widened once already, by migration 016, to add two roles, and this is the function
+ * that decides who gets in the day it is widened again.
+ *
+ * The row has to be rewritten on its way out of the repository to describe the situation at all, since the CHECK will
+ * not store it. That is deliberate and it is the honest way to test a guard against a state the database forbids: the
+ * subject is the service's decision, not SQLite's constraint.
+ */
+describe('a role the product does not recognise', () => {
+  /** Hand back a row whose role is one nobody has heard of, leaving everything else — including the real hash — alone. */
+  function withUnrecognisedRole(h: ReturnType<typeof fixture>, username: string, role: string): void {
+    const read = h.users.getUserByUsername.bind(h.users)
+    h.users.getUserByUsername = ((name: string) => {
+      const row = read(name)
+      return row && name === username ? { ...row, role } : row
+    }) as typeof h.users.getUserByUsername
+  }
+
+  it('is refused on a Client, where anything not the Admin used to be let in', async () => {
+    const h = fixture('client')
+    await createUser(h.database, 'USER', 'amaka')
+    withUnrecognisedRole(h, 'amaka', 'MANAGER')
+    // The password is correct, so this is the door and not the credentials — and the message is the generic one, so
+    // the refusal reveals nothing about why.
+    await expect(h.auth.login({ username: 'amaka', password: PASSWORD })).rejects.toThrow(SAME_MESSAGE)
+  })
+
+  it('is refused on the Server too', async () => {
+    const h = fixture('server')
+    await createUser(h.database, 'ADMIN', 'tunde')
+    withUnrecognisedRole(h, 'tunde', 'MANAGER')
+    await expect(h.auth.login({ username: 'tunde', password: PASSWORD })).rejects.toThrow(SAME_MESSAGE)
+  })
+
+  it('records why, so the Admin can tell a door refusal from a mistyped password', async () => {
+    const h = fixture('client')
+    await createUser(h.database, 'USER', 'amaka')
+    withUnrecognisedRole(h, 'amaka', 'MANAGER')
+    await expect(h.auth.login({ username: 'amaka', password: PASSWORD })).rejects.toThrow()
+    const row = h.database.prepare(`
+      SELECT metadata_json FROM audit_log WHERE action = 'auth.login.failed' ORDER BY rowid DESC LIMIT 1
+    `).get() as { metadata_json: string }
+    const detail = JSON.parse(row.metadata_json) as { reason: string; role: string; passwordVerified: boolean }
+    expect(detail.reason).toBe('wrong_application')
+    expect(detail.role).toBe('MANAGER')
+    expect(detail.passwordVerified, 'the password was right; the role was not').toBe(true)
+  })
+
+  it('does not sign the person in', async () => {
+    const h = fixture('client')
+    await createUser(h.database, 'USER', 'amaka')
+    withUnrecognisedRole(h, 'amaka', 'MANAGER')
+    await expect(h.auth.login({ username: 'amaka', password: PASSWORD })).rejects.toThrow()
+    const success = h.database.prepare(`
+      SELECT COUNT(*) AS count FROM audit_log WHERE action = 'auth.login.succeeded'
+    `).get() as { count: number }
+    expect(success.count).toBe(0)
   })
 })

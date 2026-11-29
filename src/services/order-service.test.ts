@@ -249,6 +249,39 @@ describe('the order appears live in the Account queue', () => {
     expect(queue[0]!.createdByName).toBe('Uche Picker')
   })
 
+  /**
+   * A value in `users.role` that is not a role at all.
+   *
+   * `roleOf` used to spell the legacy mapping inline and cast the result to `Exclude<UserRole,'CASHIER'>`, so an
+   * unrecognised value went straight into `can()`, which looks the role up in a table and calls `.has()` on what it
+   * finds — for a value the table has never heard of, `undefined.has()`. The person got a `TypeError` where the product
+   * has a sentence for them. Nothing can store such a value today, but the column's CHECK was widened once already, by
+   * migration 016, to add two roles.
+   */
+  it('refuses a role nobody recognises with the action, rather than crashing on it', () => {
+    const harness = createHarness()
+    const stranger: PublicUser = { ...PICKER, role: 'MANAGER' as PublicUser['role'] }
+    // The negative checks: the refusal names the action, exactly as it does for a role that simply lacks it.
+    expect(() => harness.orders.listQueue(stranger)).toThrow('Your role cannot see the order queue.')
+    expect(() => harness.orders.listMyOrders(stranger)).toThrow('Your role cannot see your orders.')
+    expect(() => harness.orders.createOrder({
+      saleType: 'RETAIL', items: [], idempotencyKey: 'stranger-key',
+    }, stranger, 'PHARMACY')).toThrow('Your role cannot create an order.')
+  })
+
+  it('gives a role nobody recognises no order it did not create', () => {
+    const harness = createHarness()
+    const product = receiveStock(harness, createProduct(harness, 'PHARMACY'), 'PHARMACY', '3')
+    const order = harness.orders.createOrder({
+      saleType: 'RETAIL', items: [{ productId: product.id, quantity: '1' }], idempotencyKey: 'picker-order-key',
+    }, PICKER, 'PHARMACY')
+    // The positive checks answer no rather than throwing: `take_payment` is what lets an Account see and cancel anybody's
+    // order, and an unrecognised role must not fall through to holding it. Somebody else's id, so this is not the
+    // person who created it — a stranger wearing the creator's id would be allowed, and rightly.
+    const stranger: PublicUser = { ...OTHER_PICKER, role: 'MANAGER' as PublicUser['role'] }
+    expect(() => harness.orders.getOrder(order.id, stranger)).toThrow(/another picker/u)
+  })
+
   it('refuses the queue to a picker, who sees only their own orders', () => {
     const harness = createHarness()
     const product = receiveStock(harness, createProduct(harness, 'PHARMACY'), 'PHARMACY', '20')

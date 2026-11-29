@@ -4,6 +4,7 @@ import { defaultDisplayOptions } from '@shared/currency/money'
 import { defaultPermissions } from '@shared/auth/policy'
 import type { InfoflexBridge } from '@shared/bridge'
 import type { AssignableRole, UserPermissions } from '@shared/auth/types'
+import type { ProductDraft } from '@shared/inventory/types'
 import { isAssignableRole } from '@shared/auth/types'
 import { createPreviewBridge } from './preview-bridge'
 
@@ -92,6 +93,134 @@ describe('deciding an approval request in the browser preview', () => {
     })
     await bridge.logout()
     await expect(bridge.resolveApproval('apr-1', 'APPROVE')).rejects.toThrow(/session has expired/iu)
+  })
+})
+
+function productDraft(): ProductDraft {
+  return {
+    sku: 'VC-500', name: 'Vitamin C 500mg', brand: 'Harbor', description: '', barcode: '5001',
+    additionalBarcodes: [], category: 'Vitamins', subCategory: '', department: '', shelfLocation: 'A1',
+    unit: 'pack', packSizeUnits: 1, cost: '120', retailPrice: '200', wholesalePrice: '180',
+    wholesaleMinimumQuantity: '5', reorderLevel: '10', genericName: 'Ascorbic acid', prescriptionRequired: false,
+    weighedItem: false, pluCode: '', pricePerKg: '', expiryTracking: false, variants: [], isActive: true,
+  }
+}
+
+/**
+ * A shop with stock on the shelf and two people who pick orders.
+ *
+ * Two pickers, because the questions these tests ask are about *whose* order it is: a User sees their own and an Account
+ * sees everybody's, and telling those apart needs a second person's order to look at.
+ */
+async function shopWithTwoPickers(): Promise<{ bridge: InfoflexBridge; productId: string }> {
+  const bridge = await shopWithEveryRole()
+  await signInAs(bridge, 'admin')
+  await bridge.createUser({
+    fullName: 'Efe Picker', username: 'efe', password: PASSWORD, confirmPassword: PASSWORD,
+    role: 'USER', permissions: defaultPermissions('USER') as UserPermissions,
+  })
+  const product = await bridge.saveProduct(productDraft())
+  await bridge.adjustStock({
+    productId: product.id, expectedProductVersion: product.rowVersion, expectedStockVersion: product.stockVersion,
+    direction: 'increase', quantity: '10', reason: 'Opening stock', batchNumber: 'B-1',
+    // A year out rather than written down: the preview sells nothing from an expired batch, and the sandbox clock is
+    // not the clock the tests run against.
+    expiryDate: new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10),
+  })
+  return { bridge, productId: product.id }
+}
+
+async function orderFor(bridge: InfoflexBridge, username: string, productId: string): Promise<string> {
+  await signInAs(bridge, username)
+  const order = await bridge.createOrder({ saleType: 'RETAIL', items: [{ productId, quantity: '1' }] })
+  return order.id
+}
+
+describe('whose orders the preview shows', () => {
+  it('shows a User their own and an Account everybody’s', async () => {
+    const { bridge, productId } = await shopWithTwoPickers()
+    const chidi = await orderFor(bridge, 'chidi', productId)
+    const efe = await orderFor(bridge, 'efe', productId)
+
+    await signInAs(bridge, 'efe')
+    const own = await bridge.listMyOrders()
+    expect(own.map((order) => order.id)).toEqual([efe])
+    expect(own.map((order) => order.id), 'and not the other picker’s').not.toContain(chidi)
+
+    // `take_payment` is what opens the whole queue, and an Account holds it.
+    await signInAs(bridge, 'bola')
+    expect((await bridge.listMyOrders()).map((order) => order.id).sort()).toEqual([chidi, efe].sort())
+
+    await signInAs(bridge, 'admin')
+    expect((await bridge.listMyOrders()).map((order) => order.id).sort()).toEqual([chidi, efe].sort())
+  })
+
+  it('refuses a User another picker’s order by id, and gives it to an Account', async () => {
+    const { bridge, productId } = await shopWithTwoPickers()
+    const chidi = await orderFor(bridge, 'chidi', productId)
+
+    await signInAs(bridge, 'efe')
+    await expect(bridge.getOrder(chidi)).rejects.toThrow(/another picker/u)
+    // Their own is not refused, so the message above is about ownership and not about the role.
+    const efeOwn = await orderFor(bridge, 'efe', productId)
+    await signInAs(bridge, 'efe')
+    await expect(bridge.getOrder(efeOwn)).resolves.toMatchObject({ id: efeOwn })
+
+    await signInAs(bridge, 'bola')
+    await expect(bridge.getOrder(chidi)).resolves.toMatchObject({ id: chidi })
+  })
+
+  it('refuses a User the cancelling of another picker’s order', async () => {
+    const { bridge, productId } = await shopWithTwoPickers()
+    const chidi = await orderFor(bridge, 'chidi', productId)
+    await signInAs(bridge, 'efe')
+    await expect(bridge.cancelOrder(chidi, 'ordered twice')).rejects.toThrow(/another picker/u)
+    // And the order is still there, uncancelled: a refusal that had already released the stock would be worse than the
+    // refusal.
+    await signInAs(bridge, 'bola')
+    await expect(bridge.getOrder(chidi)).resolves.toMatchObject({ status: 'PENDING' })
+  })
+
+  it('refuses a User the three order actions that need take_payment, on their own order too', async () => {
+    const { bridge, productId } = await shopWithTwoPickers()
+    const orderId = await orderFor(bridge, 'chidi', productId)
+    await signInAs(bridge, 'chidi')
+    // Their own order, and still refused: what is missing is the capability, not the ownership. A User may build an
+    // order and see it, and may not queue it, change it or take payment on it.
+    await expect(bridge.listOrderQueue()).rejects.toThrow('Your role cannot see the order queue.')
+    await expect(bridge.adjustOrderLine(orderId, 'line-1', '2')).rejects.toThrow('Your role cannot adjust an order.')
+    await expect(bridge.finalizeOrder(orderId, {
+      payments: [{ method: 'CASH', amount: '200' }], idempotencyKey: 'finalize-key-1',
+    })).rejects.toThrow('Your role cannot finalize an order and take payment.')
+
+    // The role that holds the capability is let through the same gate, so the refusals above are about the role.
+    await signInAs(bridge, 'bola')
+    await expect(bridge.listOrderQueue()).resolves.toBeInstanceOf(Array)
+  })
+
+  it('opens the print log to an Account and closes it to a User', async () => {
+    const { bridge } = await shopWithTwoPickers()
+    await signInAs(bridge, 'chidi')
+    await expect(bridge.listPrintLog()).rejects.toThrow('Your role cannot read the print log.')
+    // An Account holds `print_documents`; reading the log is not printing, but either capability opens it.
+    await signInAs(bridge, 'bola')
+    await expect(bridge.listPrintLog()).resolves.toEqual([])
+    await signInAs(bridge, 'admin')
+    await expect(bridge.listPrintLog()).resolves.toEqual([])
+  })
+
+  it('shows every seat as the role it holds, and none as a value the seats table cannot size', async () => {
+    const { bridge } = await shopWithTwoPickers()
+    await signInAs(bridge, 'admin')
+    const snapshot = await bridge.getTeamSnapshot()
+    const byUsername = new Map(snapshot.seats.map((seat) => [seat.username, seat.role]))
+    expect(byUsername.get('admin')).toBe('ADMIN')
+    expect(byUsername.get('bola')).toBe('ACCOUNT')
+    expect(byUsername.get('chidi')).toBe('USER')
+    expect(byUsername.get('efe')).toBe('USER')
+    expect(byUsername.get('sade')).toBe('SUPERVISOR')
+    // The screen sizes seats per role, so a role outside the assignable four would have nothing to be sized against.
+    for (const seat of snapshot.seats) expect(isAssignableRole(seat.role), String(seat.role)).toBe(true)
   })
 })
 

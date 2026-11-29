@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
-import { can } from '../../packages/core/src/capabilities'
-import type { PublicUser, UserRole } from '../shared/auth/types'
+import { can, type Capability } from '../../packages/core/src/capabilities'
+import { resolveRole } from '../../packages/core/src/roles'
+import type { PublicUser } from '../shared/auth/types'
 import type { Edition } from '../editions'
 import type { ShopRepository } from './contracts/shop-repository'
 import type { SaleType } from '../shared/pos/types'
@@ -291,7 +292,7 @@ export class OrderService {
     this.expireDueOrders(actor)
     // An Admin or an Account asking for "my orders" gets every order: they are allowed to see all of them anyway, and
     // scoping the query by owner would hide the shop's own history from the person who owns the shop.
-    if (can(this.roleOf(actor), 'take_payment')) {
+    if (this.may(actor, 'take_payment')) {
       const rows = this.database.prepare('SELECT * FROM orders ORDER BY created_at DESC').all() as OrderRow[]
       return rows.map((row) => this.toView(row))
     }
@@ -306,7 +307,7 @@ export class OrderService {
     this.requireActor(actor)
     const row = this.database.prepare('SELECT * FROM orders WHERE id = ?').get(orderId) as OrderRow | undefined
     if (!row) throw new Error('That order could not be found.')
-    if (!can(this.roleOf(actor), 'take_payment') && row.created_by !== actor.id) {
+    if (!this.may(actor, 'take_payment') && row.created_by !== actor.id) {
       // The same sentence for "not yours" and "does not exist" would be wrong here: the picker needs to know an order
       // they were given is not theirs, and the id is not a secret in the way a username is.
       throw new Error('That order belongs to another picker.')
@@ -384,7 +385,7 @@ export class OrderService {
         throw new Error('That order is paid. Process a return instead — a completed sale cannot be cancelled.')
       }
       if (row.status !== 'PENDING') throw new Error(`That order is already ${row.status.toLowerCase()}.`)
-      const mayCancelAny = can(this.roleOf(actor), 'take_payment')
+      const mayCancelAny = this.may(actor, 'take_payment')
       if (!mayCancelAny && row.created_by !== actor.id) throw new Error('That order belongs to another picker.')
       this.releaseAllFor(orderId)
       this.database.prepare("UPDATE orders SET status = 'CANCELLED', row_version = row_version + 1, updated_at = ? WHERE id = ?")
@@ -787,13 +788,24 @@ export class OrderService {
     return row?.prescription_required === 1
   }
 
-  /** `can()` takes the four real roles; a legacy `CASHIER` row is a `USER` and must be resolved before the call. */
-  private roleOf(actor: PublicUser): Exclude<UserRole, 'CASHIER'> {
-    return (actor.role === 'CASHIER' ? 'USER' : actor.role) as Exclude<UserRole, 'CASHIER'>
+  /**
+   * Whether this person holds a capability.
+   *
+   * One place where the alias rule and the answer for a value that is not a role at all both live. This used to be a
+   * `roleOf` that spelled the mapping inline and cast the result to `Exclude<UserRole,'CASHIER'>`, so an unrecognised
+   * value reached `can()` — which looks a role up in a table and calls `.has()` on what it finds, and for a value the
+   * table has never heard of that is `undefined.has()`. The cast is what hid it: it asserts to the compiler what nothing
+   * at runtime ever checked. `resolveRole` answers `null` instead, and `null` holds nothing, which is what `roles.ts`
+   * asks for: an unrecognised role must never fall through to a default that happens to be permissive. The positive
+   * questions below ("may this person see every order?") depend on that just as much as the refusals do.
+   */
+  private may(actor: PublicUser, capability: Capability): boolean {
+    const role = resolveRole(actor.role)
+    return role !== null && can(role, capability)
   }
 
   private requireCapability(actor: PublicUser, capability: 'build_order' | 'take_payment' | 'see_own_orders', act: string): void {
-    if (!can(this.roleOf(actor), capability)) {
+    if (!this.may(actor, capability)) {
       // The refusal names the action, not the role it would have needed: telling a USER "this needs an ACCOUNT" is a
       // map of the permission table handed to everybody at the till.
       throw new Error(`Your role cannot ${act}.`)

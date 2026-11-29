@@ -1,7 +1,7 @@
 import type { AppPage, PublicUser, UserPermissions, UserRole } from './types'
 import type { Edition } from '../../editions'
 import { can, type Capability } from '../../../packages/core/src/capabilities'
-import type { Role } from '../../../packages/core/src/roles'
+import { resolveRole, type Role } from '../../../packages/core/src/roles'
 
 export const MAX_SQLITE_MINOR_UNITS = 9_223_372_036_854_775_807n
 
@@ -54,11 +54,25 @@ const PAGE_CAPABILITY: Partial<Record<AppPage, Capability | null>> = {
 export function canAccessPageForRole(user: PublicUser | null, page: AppPage, edition: Edition | null): boolean {
   if (!user || !user.isActive || user.isLocked || !edition || !isEnabledInEdition(page, edition)) return false
   if (!Object.prototype.hasOwnProperty.call(PAGE_CAPABILITY, page)) return false
+  /**
+   * One alias rule, and one answer for a value that is not a role at all.
+   *
+   * This used to spell the mapping inline and cast the result — `can((user.role === 'CASHIER' ? 'USER' : user.role) as
+   * Role, capability)`. `can` looks a role up in a table of capability sets and calls `.has()` on what it finds, so a
+   * value the table has never heard of made that `undefined.has()`: a `TypeError` out of a function whose whole contract
+   * is to answer true or false, and out of `pagesForRole` with it, which is only a loop over this. The cast is what hid
+   * it, because `as Role` asserts to the compiler what nothing at runtime ever checked.
+   *
+   * `resolveRole` answers `null` instead, and `null` means no page. That is what `roles.ts` asks for: an unrecognised
+   * role "must never fall through to a default that happens to be permissive". Nothing can store one today, but the
+   * column's CHECK was widened once already, by migration 016, to add two roles — and the day it is widened again, this
+   * is the function that decides what the new role can open.
+   */
+  const role = resolveRole(user.role)
+  if (role === null) return false
   const capability = PAGE_CAPABILITY[page]
-  if (capability === null || capability === undefined) return user.role === 'ADMIN'
-  // The legacy `CASHIER` row resolves to USER everywhere else; do the same here rather than granting it the till.
-  const role = user.role === 'CASHIER' ? 'USER' : user.role
-  return can(role as Role, capability)
+  if (capability === null || capability === undefined) return role === 'ADMIN'
+  return can(role, capability)
 }
 
 /** Every page a role may open in an edition, for the navigation and for the tests that compare the two. */

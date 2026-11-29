@@ -121,6 +121,21 @@ describe('a seat count cannot drop below the active accounts in that role', () =
     expect(() => team.setSeatCount({ role: 'ACCOUNT', seats: 0 }, 'admin')).not.toThrow()
   })
 
+  it('reports a legacy CASHIER seat as the USER it resolves to', () => {
+    const { database, team } = fresh()
+    database.prepare(`
+      INSERT INTO users (id, username, password_hash, role, is_active, full_name, password_set_at)
+      VALUES ('legacy-2', 'oldcashier', 'hash', 'CASHIER', 1, 'Old Cashier', '2026-01-01T00:00:00.000Z')
+    `).run()
+    // The screen shows a role it can offer seat counts for, so the row is reported as the role it resolves to rather
+    // than as a value the seats table has no row for. Read through the real snapshot, not through a helper.
+    const seat = team.getSnapshot().seats.find((candidate) => candidate.username === 'oldcashier')
+    expect(seat?.role).toBe('USER')
+    // And the same person is counted once, against USER — the count and the seat list must not disagree about them.
+    const counts = team.getSnapshot().counts
+    expect(counts.find((entry) => entry.role === 'USER')?.activeAccounts).toBe(1)
+  })
+
   it('counts a legacy CASHIER row against USER, because that is the role it resolves to', () => {
     const { database, team } = fresh()
     database.prepare(`

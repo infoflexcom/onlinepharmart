@@ -186,6 +186,30 @@ describe('the print endpoint is closed to everybody else', () => {
     expect(logRows(harness)).toHaveLength(0)
   })
 
+  /**
+   * A value in `users.role` that is not a role at all — see the same test in `order-service.test.ts`. The gate's
+   * `roleOf` cast the inline mapping to `Exclude<UserRole,'CASHIER'>`, so an unrecognised value reached `can()` and
+   * threw a `TypeError` instead of answering. Both of the gate's questions are covered: whether this person may print,
+   * and whether they may read the log.
+   */
+  it('refuses a role nobody recognises rather than crashing on it', () => {
+    const harness = createHarness()
+    const sale = completedSale(harness)
+    const stranger: PublicUser = { ...ACCOUNT, role: 'MANAGER' as PublicUser['role'] }
+    // The refusal names the caller's own role and nothing else, exactly as it does for a role that simply lacks it.
+    expect(() => harness.gate.print({ kind: 'SALE', documentId: sale.saleId, layout: 'THERMAL_80' }, stranger))
+      .toThrow(/cannot print documents/u)
+    // Nothing was printed by the attempt.
+    expect(logRows(harness)).toHaveLength(0)
+  })
+
+  it('gives a role nobody recognises no print log', () => {
+    const harness = createHarness()
+    const stranger: PublicUser = { ...SUPERVISOR, role: 'MANAGER' as PublicUser['role'] }
+    // Reading the log is not printing, and it is answered from two capabilities; an unrecognised role holds neither.
+    expect(() => harness.gate.listPrintLog(stranger)).toThrow('Your role cannot read the print log.')
+  })
+
   it('lets a SUPERVISOR read the print log without being able to add to it', () => {
     const harness = createHarness()
     const sale = completedSale(harness)

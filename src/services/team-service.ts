@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { hash as bcryptHash } from 'bcryptjs'
 import type Database from 'better-sqlite3'
 import { ASSIGNABLE_ROLES, type AssignableRole } from '../shared/auth/types'
+import { resolveRole, type Role } from '../../packages/core/src/roles'
 import type { PublicUser, UserPermissions } from '../shared/auth/types'
 import { validatePermissions } from './user-service'
 import { defaultPermissions } from '../shared/auth/policy'
@@ -133,15 +134,26 @@ export class TeamService {
     const activeRows = this.database.prepare(
       "SELECT role, COUNT(*) AS count FROM users WHERE is_active = 1 GROUP BY role",
     ).all() as Array<{ role: string; count: number }>
-    const activeByRole = new Map(activeRows.map((row) => [row.role, row.count]))
+    /**
+     * Counted by the role each row *resolves to*, rather than grouped by the raw value in the column with the alias
+     * added on to USER as a special case.
+     *
+     * The special case was right about the one legacy value and silent about every other: a row holding a value nobody
+     * recognises was counted against no role at all, which is also what happens now, but by the same rule rather than by
+     * omission. A count can leave somebody out — the screen still works and no role is credited with a person it does
+     * not have. `toSeat` below cannot do the same, because a seat has to say who the person is.
+     */
+    const activeByRole = new Map<Role, number>()
+    for (const row of activeRows) {
+      const resolved = resolveRole(row.role)
+      if (resolved === null) continue
+      activeByRole.set(resolved, (activeByRole.get(resolved) ?? 0) + 1)
+    }
     const byRole = new Map(rows.map((row) => [row.role, row]))
 
     return ASSIGNABLE_ROLES.map((role) => {
       const row = byRole.get(role)
-      // A CASHIER row counts against USER, because that is the role it resolves to on every read.
-      const activeAccounts = role === 'USER'
-        ? (activeByRole.get('USER') ?? 0) + (activeByRole.get('CASHIER') ?? 0)
-        : activeByRole.get(role) ?? 0
+      const activeAccounts = activeByRole.get(role) ?? 0
       return {
         role,
         seats: row?.seats ?? 0,
@@ -395,7 +407,22 @@ export class TeamService {
   }
 
   private toSeat(row: UserRow): SeatView {
-    const role = row.role === 'CASHIER' ? 'USER' : row.role
+    /**
+     * The role this seat is shown as, through the product's one alias rule.
+     *
+     * This used to spell the mapping inline and then cast — `role as AssignableRole` — which tells the compiler the
+     * value is one of the four and checks nothing at runtime. A cast that hides an impossible value is worse than no
+     * cast, because the day the value becomes possible the screen invents a role for a person: the Admin would be shown
+     * somebody as a User who is not one, and would size seats against it.
+     *
+     * So the impossible case is refused out loud instead of guessed at. It cannot be reached behind the column's CHECK,
+     * which admits five values, and this is deliberately the opposite of `readCounts` above: a count may leave an
+     * unrecognised row out, a seat may not make one up.
+     */
+    const role = resolveRole(row.role)
+    if (role === null) {
+      throw new Error(`The account "${row.username}" holds a role this product does not recognise.`)
+    }
     const permissions = this.database.prepare(`
       SELECT allow_wholesale, max_discount_pct, allow_credit_sales, return_limit
       FROM user_permissions WHERE user_id = ?
@@ -405,7 +432,7 @@ export class TeamService {
     return {
       id: row.id,
       seatNo: row.seat_no,
-      role: role as AssignableRole,
+      role,
       fullName: row.full_name,
       username: row.username,
       needsPassword: row.password_set_at === null,

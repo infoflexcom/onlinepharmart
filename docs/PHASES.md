@@ -1809,6 +1809,27 @@ them on the desktop." to the person who had just done that, and refused the togg
 work, because the seeder wrote the value the filter looked for. It also offered a Supervisor, who cannot open a till in
 any edition. The list is now `MOBILE_CASHIER_ROLES` — written out for an exact wire type, and asserted equal to
 `rolesWith('build_order')` minus the Admin — and the row labels an Account as an Account rather than as a cashier.
+Closing the writers left eleven places that still spelled the alias *read* rule inline, in six files, five of them ending
+in a cast — `as Role`, twice `as Exclude<UserRole,'CASHIER'>`, `as AssignableRole`, `as const`. All eleven were correct
+for every role a shop can hold. A cast asserts to the compiler what nothing checks at runtime, and where the value goes
+to `can()` the runtime answer for a role the table has never heard of is `undefined.has()`, so two of them gave a wrong
+answer rather than a crash: `canAccessPageForRole` threw a `TypeError` out of a function contracted to return a boolean,
+and out of `pagesForRole` with it — the sidebar, the host's navigation and the phone's page checks in one go — while
+`maySignInOnThisApp` fell through to `return true` and admitted an unrecognised role to a client PC. Neither is reachable
+behind the column's CHECK today, but that CHECK was widened once already, by migration 016, to add two roles.
+
+Each service that asks a capability now has one `may()` owning both the alias rule and the answer for a value that is not
+a role, and `null` holds nothing; the page gate and the door both return false. `TeamService.toSeat` and the preview's
+seat list have to produce a role rather than a yes or no, and both refuse out loud instead of casting — deliberately
+unlike the seat *counts*, which skip a row they cannot place, because a count may leave somebody out and a seat may not
+invent a role the Admin then sizes against. `src/shared/auth/policy.test.ts` is 9 tests over the page gate, which had none;
+`login-app-scoping.test.ts` gains 4 over the door, reached by rewriting a row's role on its way out of the repository,
+since the CHECK will not store the state the guard exists for; `order-service`, `print-gate-service`, `team-service` and
+`preview-bridge-roles` gain 2, 2, 1 and 6. Twenty-two guards were disabled one at a time and nineteen caught. Three
+survive because the null branch is unreachable behind the CHECK — in the preview twice over, since its own `createUser`
+refuses a role outside `ASSIGNABLE_ROLES` — and this round changes no behaviour a real shop can reach; what it removes is
+eleven copies of one rule and five casts.
+
 `user-role-assignment.test.ts` is 9 tests over creation, re-saving and upgrading, and the permissions a new account
 starts with; `mobile-admin-service.test.ts` gains 5 over who the phone lists and edits; `preview-bridge-roles.test.ts`
 is 10 over the preview's two written-out role gates, the sibling of the returns gate that decides a sale approval having

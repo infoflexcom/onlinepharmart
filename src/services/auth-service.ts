@@ -4,6 +4,7 @@ import type { LoginInput, PublicUser } from '../shared/auth/types'
 import type { AuditContext } from './shop-service'
 import type { ShopRepository } from './contracts/shop-repository'
 import type { StoredUser, UserRepository } from './contracts/user-repository'
+import { resolveRole } from '../../packages/core/src/roles'
 import { normalizeUsername } from './setup-service'
 import { rememberRateLimitState } from './rate-limit-state'
 
@@ -131,8 +132,18 @@ export class AuthService {
    * Client: the staff roles. The Admin is refused unless the shop has switched that on, which the brief defaults to off.
    */
   private maySignInOnThisApp(role: string): boolean {
-    // A legacy `CASHIER` row resolves to USER everywhere else, so it signs in wherever a User may.
-    const effective = role === 'CASHIER' ? 'USER' : role
+    /**
+     * The product's one alias rule — a legacy `CASHIER` row signs in wherever a User may — and a refusal for a value
+     * that is not a role at all.
+     *
+     * The mapping used to be spelled inline and everything that was not the Admin fell through to `return true`, so on a
+     * client PC an unrecognised role was let in. That is the shape `roles.ts` warns against: a default that happens to
+     * be permissive, and this one is on the door. Nothing can store such a value today, because the column's CHECK
+     * admits five, but that CHECK was widened once already — by migration 016, to add two roles — and this is the
+     * function that decides who gets in the day it is widened again.
+     */
+    const effective = resolveRole(role)
+    if (effective === null) return false
     if (this.host.app === 'server') return effective === 'ADMIN'
     if (effective === 'ADMIN') return this.host.allowAdminOnClients()
     return true

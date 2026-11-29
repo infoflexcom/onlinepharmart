@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
-import { can } from '../../packages/core/src/capabilities'
+import { can, type Capability } from '../../packages/core/src/capabilities'
+import { resolveRole } from '../../packages/core/src/roles'
 import type { PublicUser, UserRole } from '../shared/auth/types'
 import type { ReceiptLayout } from '../shared/pos/types'
 import type { ShopRepository } from './contracts/shop-repository'
@@ -136,7 +137,7 @@ export class PrintGateService {
    */
   print(request: PrintRequest, actor: PublicUser, context: PrintContext = {}): PrintTicket {
     this.requireActor(actor)
-    if (!can(this.roleOf(actor), 'print_documents')) throw new PrintRefusedError(actor.role)
+    if (!this.may(actor, 'print_documents')) throw new PrintRefusedError(actor.role)
 
     // Checked at runtime even though the type says it cannot happen, because the value arrives across an IPC boundary
     // that casts, and because the branch below is an else: without this guard an unknown kind would not be refused, it
@@ -225,7 +226,7 @@ export class PrintGateService {
     this.requireActor(actor)
     // Not gated on `print_documents`: a SUPERVISOR audits the Accounts' day, and reprints are explicitly part of what
     // the brief says a Supervisor reviews. Reading the log is not printing.
-    if (!can(this.roleOf(actor), 'view_audit') && !can(this.roleOf(actor), 'print_documents')) {
+    if (!this.may(actor, 'view_audit') && !this.may(actor, 'print_documents')) {
       throw new Error('Your role cannot read the print log.')
     }
     const rows = this.database.prepare(`
@@ -270,8 +271,20 @@ export class PrintGateService {
     return row.copies
   }
 
-  private roleOf(actor: PublicUser): Exclude<UserRole, 'CASHIER'> {
-    return (actor.role === 'CASHIER' ? 'USER' : actor.role) as Exclude<UserRole, 'CASHIER'>
+  /**
+   * Whether this person holds a capability.
+   *
+   * One place where the alias rule and the answer for a value that is not a role at all both live. This used to be a
+   * `roleOf` that spelled the mapping inline and cast the result to `Exclude<UserRole,'CASHIER'>`, so an unrecognised
+   * value reached `can()` — which looks a role up in a table and calls `.has()` on what it finds, and for a value the
+   * table has never heard of that is `undefined.has()`. The cast is what hid it: it asserts to the compiler what nothing
+   * at runtime ever checked. `resolveRole` answers `null` instead, and `null` holds nothing, which is what `roles.ts`
+   * asks for: an unrecognised role must never fall through to a default that happens to be permissive. The positive
+   * questions below ("may this person see every order?") depend on that just as much as the refusals do.
+   */
+  private may(actor: PublicUser, capability: Capability): boolean {
+    const role = resolveRole(actor.role)
+    return role !== null && can(role, capability)
   }
 
   private requireActor(actor: PublicUser): void {
