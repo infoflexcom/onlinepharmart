@@ -92,7 +92,7 @@ Phase 7 is closed on software scope; see `docs/PHASES.md`. Three hardware gates 
 - **Pairing no longer mints a session.** The old flow exchanged the eight-digit code for an access token, which meant possession of a code was the whole of authentication. Now the code only creates a **PENDING** device plus a request token held by the phone; the device has `token_hash = NULL`, so it can reach nothing but the pairing page. The Admin approves on the PC, which activates the phone's request token as its device token, and only then can the phone log in. Approval is not sign-in.
 - **Three-step pairing, each step independently useless.** (1) `POST /api/v1/mobile/pair` → `202` with `{requestId, requestToken}` and no credential. (2) `GET /api/v1/mobile/pair/status` long-polls and returns only a status word. (3) `POST /api/v1/mobile/session/login` needs Admin username + password + the device token (+ authenticator code off-LAN). A stolen code gives an attacker nothing; a stolen device token gives an attacker nothing; only the admin's password completes a session.
 - **Admin-only is enforced in the host, not by the client or a setting.** `assessMobileEligibility` rejects every non-`ADMIN` role as a first-class reason, `MobileDeviceService.login` always runs bcrypt (a dummy hash for unknown users) so timing does not reveal existence or role, and every failure throws the single constant `MOBILE_LOGIN_DENIED`. `authenticateBearer` re-reads the user row on **every** request, so demotion, deactivation or a lock cuts the phone off on the next call rather than at token expiry. `/api/v1/mobile/session/logout` is Admin-gated too, so there is no mobile route a non-Admin credential can cause to act at all.
-- **Lockouts are per device as well as per IP.** Five wrong passwords lock that phone for fifteen minutes even from one address, because the realistic attack on a counter phone is a person holding the unlocked phone. The per-IP budget (5/minute) still sits in front of it, and non-Admin attempts count toward both, so trying a Cashier account is as expensive as guessing a password.
+- **Lockouts are per device as well as per IP.** Five wrong passwords lock that phone for fifteen minutes even from one address, because the realistic attack on a counter phone is a person holding the unlocked phone. The per-IP budget (5/minute) still sits in front of it, and non-Admin attempts count toward both, so trying a staff account is as expensive as guessing a password.
 - **The QR codes are drawn by our own encoder, and checked by someone else's decoder.** The pairing card and the authenticator set-up show a QR image so a normal camera app can open the page without anyone typing `192.168.1.20:43871`. Rather than add a runtime dependency to the desktop bundle, `src/shared/qr/qr-code.ts` implements byte-mode QR with level-M error correction for versions 1–10 (about 213 bytes, far more than any address or `otpauth` URI here). The tests assert structure (finders, timing, dark module, version/alignment placement, determinism, a refusal rather than a truncated code when the payload cannot fit), and the matrices were additionally round-tripped through the independent `jsQR` decoder — `npm install --no-save jsqr && npx tsx scripts/verify-qr-code.ts` covers five LAN/`.local` addresses plus two authenticator URIs, which need versions 7 and 9. That script is deliberately outside `npm test` and outside the dependency list, so the shipped bundle carries no decoder. The image carries the **address only** — never the pairing code, never the password — so a photograph of the screen does not shorten the three-step pairing, and the caption says the code is typed separately.
 - **The authenticator secret is sealed by the OS.** `users.totp_secret_ciphertext` holds the secret encrypted with Electron `safeStorage` (DPAPI on Windows); there is no plaintext column and no plaintext log line. Verification accepts ±1 time step and stores `totp_last_step`, so a shoulder-surfed code cannot be replayed. Off-LAN logins always require a code; on-LAN they do not unless the Admin asks for it, which is the balance between the threat (remote attacker) and the friction (owner standing at the till).
 - **The four-digit approval code is compared by a human, not by the server.** The phone displays it, the desktop pop-up shows it, and the Admin decides whether they match. It is stored in the audit metadata rather than a plaintext column, and it never authenticates anything by itself.
@@ -1927,3 +1927,56 @@ own `createUser` refuses a role outside `ASSIGNABLE_ROLES`. A change no test can
 this round alters no behaviour a real shop can reach. What it removes is eleven copies of one rule and five casts, so the
 next role this product adds is decided in one place instead of being discovered, one screen at a time, by whatever
 happens to be written next to the button.
+
+## One name per role
+
+The previous entry closed the last place that *read* the deprecated `CASHIER` alias by hand. This one closes the last
+place that *named* a role by hand, and it turned out to be seven of them, in seven files, across the desktop, the
+services and the phone.
+
+They did not agree. The shell's sidebar and top bar ran `if ADMIN ... if SUPERVISOR ... return 'Cashier'`, so a signed-in
+Account was called a cashier on the desktop while the Admin sized that same person as an "Account" two screens away, and
+the phone — after an earlier fix — called them an "Account" too. The demo panel asked `role === 'SUPERVISOR'` and named
+everything else a cashier, so a sample login the Admin had since promoted to Admin was listed as a cashier. The phone
+named a User a "Cashier" where the seats screen named the same person "User". Three screens, one person, two names, and
+no test on any of them that could tell.
+
+Two of the seven were worse than a stale word. The seats screen built its confirmation from a role-to-word function whose
+last branch returned 'Admin' for a role it had not been given, and the seats service had the same shape returning
+'Supervisor'. Both were unreachable through the roles their callers pass, which is the usual fate of a fall-through: it
+is never wrong until the day somebody adds a fourth sized role and every message about it starts naming a role that was
+not involved.
+
+And the setup wizard's table carried a comment claiming the names came from `SIZED_ROLES`, "so renaming a role or adding
+a fourth is one edit". `SIZED_ROLES` is real — it lives in the seats service — and the wizard had never imported it. The
+three labels were written out by hand, immediately under a sentence saying they were not. A comment that describes a
+single source which does not exist costs more than no comment, because it is the thing that stops the next person
+looking.
+
+There is one table now, `ROLE_LABELS`, beside `ROLES` and `resolveRole` in the package that owns the vocabulary, and one
+function `roleLabel()` that resolves first — so a legacy `CASHIER` row is named as the `USER` it became — and then looks
+the name up. The shell, the seats screen's rows and confirmation, the seats service's refusals, the setup wizard's
+steppers and their `aria-label`s, the demo panel and the phone all ask it. `setup-service` asks it too, which is what
+keeps the wizard's promise to the customer and the refusal the server sends them in the same words.
+
+"Cashier" survives in the product, deliberately, as ordinary English: the receipt, the daily audit and the reports all
+have a **Cashier** column meaning whoever rang that sale up. That is a sentence about a person who did a thing, not a
+role label, and telling those two uses apart is the whole reason the word was in seven places and wrong in three. The
+release checklist's four instructions to "sign in with a Cashier account" now say User, because a tester following them
+would otherwise look for a role the product no longer names anywhere.
+
+`roleLabel` refuses for a value it cannot name rather than returning one. Same reasoning as `TeamService.toSeat`, and the
+same as the door: there is no honest name for a value nobody recognises, and every fallback this code had tried named a
+role the person does not hold — which on a screen is worse than a crash, because the Admin reads it and then acts on it.
+
+Two more casts went with it. The seats screen called `label(seat.role as SizedRole)` twice, and the cast is what let a
+seat holding any value at all reach a function whose last branch invented a name.
+
+`packages/core/src/roles.test.ts` is new — eleven tests over the vocabulary the entire product now reads roles through,
+in the one package that had no test of its own despite `vitest.config.ts` including its test files and saying why.
+`SetupScreen.test.tsx` is new too: the wizard had none, and it is the first screen a customer sees and the one where they
+choose what to buy. The shell gains three tests, the seats screen two and one strengthened to assert the confirmation's
+words rather than only that a status element appeared, the demo panel one, and its fixture stops carrying
+`role: 'CASHIER'` — a row the seeder stopped writing in the previous round, so the panel was being tested against a
+state the product no longer produces. Fourteen mutations were applied one at a time, each naming a different site, and
+all fourteen were caught.

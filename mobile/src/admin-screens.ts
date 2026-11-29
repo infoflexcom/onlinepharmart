@@ -4,6 +4,7 @@ import type {
   MobileSaleDetail, MobileSaleList, MobileSaleSummary, MobileShopHeader, MobileStockMovement,
 } from '../../src/shared/mobile/admin-types'
 import type { CurrencyDefinition } from '../../src/currency/catalog'
+import { roleLabel } from '../../packages/core/src/roles'
 import { defaultDisplayOptions, type MoneyDisplayOptions } from '../../src/currency/money'
 import {
   formatMobileMoney, formatMobileMoneyIn, formatMobileMoneySigned, formatPercent, formatQuantity,
@@ -1143,10 +1144,11 @@ function cashierRow(row: MobileCashierPermissionRow, toggle: (row: MobileCashier
   const text = el('div', 'row__text')
   text.append(
     el('strong', 'row__title', row.fullName || row.username),
-    // An Account is not a cashier, and the desktop's own seats screen calls that role 'Account' — so the row says which
-    // of the two till roles this person is rather than labelling everybody on the list the same. It used to ask
-    // `row.role === 'SUPERVISOR'`, a role the list can no longer contain.
-    el('span', 'row__detail', `${row.role === 'ACCOUNT' ? 'Account' : 'Cashier'} · ${row.username}${row.isActive ? '' : ' · inactive'}`),
+    // The row says which of the two till roles this person is, in the words the desktop uses: `roleLabel` is the one
+    // table, so a User is a "User" here and on the seats screen rather than a "Cashier" here and a "User" there. It
+    // used to ask `row.role === 'SUPERVISOR'`, a role the list can no longer contain, and then — after that was fixed —
+    // to call every User a cashier, which is the word the vocabulary retired.
+    el('span', 'row__detail', `${roleLabel(row.role)} · ${row.username}${row.isActive ? '' : ' · inactive'}`),
   )
   head.append(text, el('span', `tag ${row.allowWholesale ? 'tag--ok' : 'tag--muted'}`, row.allowWholesale ? 'Wholesale on' : 'Wholesale off'))
   item.append(head)

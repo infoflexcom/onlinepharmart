@@ -11,6 +11,7 @@ import type { UserRepository } from './contracts/user-repository'
 import { normalizeShopProfile, validateMoneyDisplay } from './shop-service'
 import type { BuildProfile } from '../../installer/src/build-profile'
 import type { TeamSizeInput } from '../shared/shop/types'
+import { roleLabel } from '../../packages/core/src/roles'
 
 const BCRYPT_ROUNDS = 12
 const ADMIN_PERMISSIONS = defaultPermissions('ADMIN')
@@ -163,11 +164,14 @@ export class SetupService {
       const teamSize = normaliseTeamSize(input.teamSize)
       if (this.seats && (teamSize.account > 0 || teamSize.user > 0 || teamSize.supervisor > 0)) {
         const caps = this.seats.readCaps()
-        for (const [key, value, label] of [
-          ['account', teamSize.account, 'Account'],
-          ['user', teamSize.user, 'User'],
-          ['supervisor', teamSize.supervisor, 'Supervisor'],
+        // Named by the table that owns the vocabulary, rather than written out here a fourth time: the seats screen
+        // and the setup wizard show the same three roles and must not call them differently.
+        for (const [key, value, role] of [
+          ['account', teamSize.account, 'ACCOUNT'],
+          ['user', teamSize.user, 'USER'],
+          ['supervisor', teamSize.supervisor, 'SUPERVISOR'],
         ] as const) {
+          const label = roleLabel(role)
           const cap = caps[key]
           if (cap !== null && value > cap) {
             throw new Error(`This licence allows ${cap} ${label} ${cap === 1 ? 'account' : 'accounts'}. Choose ${cap} or fewer.`)
@@ -232,9 +236,9 @@ export function normaliseTeamSize(input: TeamSizeInput | undefined): TeamSizeInp
     return value
   }
   return {
-    account: read(input.account, 'Account'),
-    user: read(input.user, 'User'),
-    supervisor: read(input.supervisor, 'Supervisor'),
+    account: read(input.account, roleLabel('ACCOUNT')),
+    user: read(input.user, roleLabel('USER')),
+    supervisor: read(input.supervisor, roleLabel('SUPERVISOR')),
   }
 }
 

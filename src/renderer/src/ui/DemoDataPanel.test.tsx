@@ -18,10 +18,23 @@ const EMPTY: DemoDatasetState = {
 }
 const LOADED: DemoDatasetState = {
   loaded: true, products: 30, users: 2, currency: 'NGN', inUse: false, inUseReason: null,
+  // The seeder writes USER. It used to write the deprecated value, and this fixture still carried it, so the panel was
+  // being tested against a row the product no longer creates.
   demoUsers: [
-    { username: 'demo.cashier.on', fullName: 'Demo Cashier (wholesale on)', role: 'CASHIER' },
-    { username: 'demo.cashier.off', fullName: 'Demo Cashier (wholesale off)', role: 'CASHIER' },
+    { username: 'demo.cashier.on', fullName: 'Demo Cashier (wholesale on)', role: 'USER' },
+    { username: 'demo.cashier.off', fullName: 'Demo Cashier (wholesale off)', role: 'USER' },
   ],
+}
+/**
+ * The same list after the Admin has given one of the sample logins another role.
+ *
+ * The panel is handed whatever the database holds under `demo.%`, and a role can be changed afterwards on the seats
+ * screen, so it cannot assume the two rows the seeder wrote. Its label used to read
+ * `role === 'SUPERVISOR' ? 'Supervisor' : 'Cashier'`, which named a promoted Admin a cashier.
+ */
+const PROMOTED: DemoDatasetState = {
+  ...LOADED, users: 3,
+  demoUsers: [...LOADED.demoUsers, { username: 'demo.manager', fullName: 'Demo Manager', role: 'ADMIN' }],
 }
 const IN_USE: DemoDatasetState = {
   ...LOADED, inUse: true,
@@ -84,6 +97,14 @@ describe('the demonstration data panel', () => {
     expect(container.textContent).toContain('demo.cashier.off')
     expect(container.textContent).toContain('Demo-Pass!2026')
     expect(container.textContent).toContain('30 demonstration products')
+  })
+
+  it('names each sample login by the role it holds, including one the Admin has since changed', async () => {
+    await mount(<DemoDataPanel bridge={bridge(PROMOTED)} edition="PHARMACY" />)
+    const text = container.textContent ?? ''
+    expect(text).toContain('Demo Manager (Admin)')
+    expect(text).toContain('Demo Cashier (wholesale on) (User)')
+    expect(text, 'the retired word is not a role name').not.toContain('(Cashier)')
   })
 
   it('disables removal and shows the reason when real work depends on the demo', async () => {

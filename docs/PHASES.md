@@ -1830,6 +1830,36 @@ survive because the null branch is unreachable behind the CHECK — in the previ
 refuses a role outside `ASSIGNABLE_ROLES` — and this round changes no behaviour a real shop can reach; what it removes is
 eleven copies of one rule and five casts.
 
+The same sweep for *names* rather than rules found seven places spelling the role words by hand, in seven files across
+the desktop, the services and the phone, and they did not agree. The shell ran `if ADMIN ... if SUPERVISOR ... return
+'Cashier'`, so a signed-in Account was called a cashier on the desktop while the Admin sized that person as an "Account"
+two screens away and the phone called them an "Account" too; the demo panel named everything that was not a Supervisor a
+cashier, so a sample login the Admin had since promoted to Admin was listed as a cashier; the phone named a User a
+"Cashier" where the seats screen named the same person "User". Two of the seven ended in a name for a role they had not
+been given — 'Admin' in the seats screen's confirmation, 'Supervisor' in the seats service's refusal — both unreachable
+today, which is what a fall-through always is until somebody adds a fourth sized role. And the setup wizard's table
+carried a comment claiming the names came from `SIZED_ROLES` "so renaming a role or adding a fourth is one edit": that
+list is real and lives in the seats service, and the wizard had never imported it.
+
+`ROLE_LABELS` and `roleLabel()` now live beside `ROLES` and `resolveRole` in the package that owns the vocabulary, and
+the shell, the seats screen's rows and confirmation, the seats service's refusals, the setup service's, the wizard's
+steppers and their `aria-label`s, the demo panel and the phone all ask it. `roleLabel` resolves first, so a legacy
+`CASHIER` row is named as the `USER` it became, and refuses for a value it cannot name rather than inventing one — the
+reasoning of `toSeat` and of the door, since a wrong name on a screen is worse than a crash: the Admin reads it and acts
+on it. Two more casts went with it, `label(seat.role as SizedRole)`, which is what let any value reach that
+name-inventing branch. **"Cashier" stays in the product as ordinary English** — the receipt, the daily audit and the
+reports each have a Cashier column meaning whoever rang that sale up — and telling that use apart from a role label is
+why the word was in seven places and wrong in three. The release checklist's four instructions to sign in with "a Cashier
+account" now say a User account, so a tester is not sent looking for a role the product no longer names.
+
+`packages/core/src/roles.test.ts` is 11 new tests over the vocabulary everything reads roles through, in the one package
+with no test of its own although `vitest.config.ts` includes its test files and says why; `SetupScreen.test.tsx` is 4
+over the first screen a customer sees and the one where they choose what to buy, which had no test at all. The shell
+gains 3, the seats screen 2 plus one strengthened to assert the confirmation's words rather than only that a status
+element appeared, the demo panel 1, and its fixture stops carrying `role: 'CASHIER'` — a row the seeder stopped writing
+last round, so the panel was tested against a state the product no longer produces. Fourteen mutations, each naming one
+site, were applied one at a time and all fourteen were caught.
+
 `user-role-assignment.test.ts` is 9 tests over creation, re-saving and upgrading, and the permissions a new account
 starts with; `mobile-admin-service.test.ts` gains 5 over who the phone lists and edits; `preview-bridge-roles.test.ts`
 is 10 over the preview's two written-out role gates, the sibling of the returns gate that decides a sale approval having

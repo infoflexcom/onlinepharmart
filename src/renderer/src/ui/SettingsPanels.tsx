@@ -4,6 +4,7 @@ import type { DemoDatasetState } from '@shared/demo/types'
 import type { CurrencyDefinition } from '@shared/currency/catalog'
 import { formatMoney, type MoneyDisplayOptions } from '@shared/currency/money'
 import type { LicenseSummary } from '@shared/license/types'
+import { roleLabel } from '../../../../packages/core/src/roles'
 import {
   DEFAULT_OPERATIONAL_SETTINGS,
   PAYMENT_METHOD_SETTINGS,
@@ -545,7 +546,7 @@ export function DemoDataPanel({ bridge, edition }: { bridge: InfoflexBridge; edi
           </p>
           {state.loaded && state.demoUsers.length > 0 && (
             <ul className="settings-note">
-              {state.demoUsers.map((user) => <li key={user.username}>Sample login <code>{user.username}</code> — {user.fullName} ({user.role === 'SUPERVISOR' ? 'Supervisor' : 'Cashier'})</li>)}
+              {state.demoUsers.map((user) => <li key={user.username}>Sample login <code>{user.username}</code> — {user.fullName} ({roleLabel(user.role)})</li>)}
               <li>Sample password for these accounts: <code>Demo-Pass!2026</code>. Change or remove them before going live.</li>
             </ul>
           )}

@@ -242,7 +242,7 @@ actions on real devices. The build agent has no phones, no Safari, and no Androi
    payment/refund method panels, and **Share / download PDF** (share sheet opens, or the PDF downloads).
 5. Open **Return approvals**, then approve or reject a pending return. Confirm the decision appears on the
    desktop with channel **MOBILE**.
-6. Confirm a Cashier account cannot pair and cannot reach the Admin screens.
+6. Confirm a User account cannot pair and cannot reach the Admin screens.
 7. In Settings/DevTools or a fresh tab, confirm the service-worker cache contains **only** static assets —
    no report JSON, no return data, no tokens.
 
@@ -438,8 +438,8 @@ firewall/power/login-item fakes, and a fake OS key store). Each must be done by 
 - [ ] Revoke the phone and confirm the next API call fails immediately; "Revoke all" and "Turn off all mobile access" behave the same.
 - [ ] Add to Home Screen and confirm the installed web app still reaches the host after a rebuild (service-worker update).
 
-**Cashier and Supervisor**
-- [ ] On a real phone, try to sign in with a Cashier account and then a Supervisor account: the message must be identical to a wrong password, with no hint of the role, and each attempt must appear in the audit log.
+**User and Supervisor**
+- [ ] On a real phone, try to sign in with a User account and then a Supervisor account: the message must be identical to a wrong password, with no hint of the role, and each attempt must appear in the audit log.
 
 **Tray and power, on a clean Windows 10/11 x64 machine**
 - [ ] Close the main window with mobile access on: Infoflex stays in the tray and the phone keeps working; "Quit Infoflex" from the tray really exits.
@@ -470,7 +470,7 @@ here), so each item is a manual check before release.
 - [ ] While offline, press Save on a stock adjustment and a price change: the phone must refuse immediately with "Nothing was saved" and must never queue the write.
 
 ### Admin-only
-- [ ] Sign in with a Cashier account, then a Supervisor account: the message must be identical to a wrong password and each attempt must appear in the desktop audit log with the device name and IP.
+- [ ] Sign in with a User account, then a Supervisor account: the message must be identical to a wrong password and each attempt must appear in the desktop audit log with the device name and IP.
 - [ ] With the phone signed in, demote that Admin on the desktop: the phone's next action must be refused, not wait for a token to expire.
 - [ ] Confirm there is no cashier mode, no selling screen and no "new sale" control anywhere in the installed app.
 
@@ -517,7 +517,7 @@ Each item below is written so somebody with the deployed system can tick it.
 
 ### The internet relay, on a real phone and real mobile data
 - [ ] In the portal, create a test licence with **Mobile over the internet** ticked, activate it, then on the PC switch on local mobile access and press **Allow over the internet**. The badge must reach **Live** and show an `https://<shop>.<relay-domain>` address with a real padlock on the phone.
-- [ ] Scan the link with an Admin phone **on mobile data** (not the shop Wi-Fi). Sign in with the Admin username, password and authenticator code; confirm device approval is requested on the PC and that a Cashier account is refused with the same sentence as a wrong password.
+- [ ] Scan the link with an Admin phone **on mobile data** (not the shop Wi-Fi). Sign in with the Admin username, password and authenticator code; confirm device approval is requested on the PC and that a User account is refused with the same sentence as a wrong password.
 - [ ] Open a report and a pending return approval over the relay; confirm the numbers match the desktop and that an approval decided on the phone appears on the PC.
 - [ ] Suspend the licence in the portal while the phone is connected: the phone must fail at once, and the PC's Mobile Access screen must show **Refused** rather than a dead tunnel.
 - [ ] Switch **Allow over the internet** off on the PC: the phone must lose access while the same phone keeps working on the shop Wi-Fi.

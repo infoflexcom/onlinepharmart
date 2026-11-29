@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import type { InfoflexBridge } from '@shared/bridge'
 import type { PublicUser } from '@shared/auth/types'
+// The names come from the table that owns the vocabulary. Two of these calls used to cast the role first —
+// `label(seat.role as SizedRole)` — because the local function's last branch named a role it had not been given, and the
+// cast is what let a seat holding any value at all reach it. `roleLabel` takes the value as it is and refuses one it
+// cannot name.
+import { roleLabel } from '../../../../packages/core/src/roles'
 import './seats.css'
 
 /**
@@ -29,11 +34,15 @@ type SeatView = Awaited<ReturnType<InfoflexBridge['getTeamSnapshot']>>['seats'][
 type SeatCount = Awaited<ReturnType<InfoflexBridge['getTeamSnapshot']>>['counts'][number]
 type SizedRole = 'ACCOUNT' | 'USER' | 'SUPERVISOR'
 
-const SIZED: ReadonlyArray<{ role: SizedRole; label: string }> = [
-  { role: 'ACCOUNT', label: 'Account' },
-  { role: 'USER', label: 'User' },
-  { role: 'SUPERVISOR', label: 'Supervisor' },
-]
+/**
+ * The roles this screen sizes. The Admin is not here: the brief says one Admin exists by default and the service
+ * refuses to size the role.
+ *
+ * The names are not written here. They come from `roleLabel`, the one table the shell, the setup wizard, the demo panel
+ * and the Admin's phone read too, so the same person cannot be called a "User" on this screen and a "Cashier" on
+ * another. This screen's own table used to hold them, and it was the one that was right.
+ */
+const SIZED: readonly SizedRole[] = ['ACCOUNT', 'USER', 'SUPERVISOR']
 
 export function UsersAndSeats({ bridge, currentUser }: Props) {
   const [seats, setSeats] = useState<SeatView[]>([])
@@ -88,7 +97,7 @@ export function UsersAndSeats({ bridge, currentUser }: Props) {
   async function changeCount(role: SizedRole, delta: number): Promise<void> {
     const current = counts.find((entry) => entry.role === role)
     const next = Math.max(0, (current?.seats ?? 0) + delta)
-    await run(() => bridge.setSeatCount({ role, seats: next }).then(() => undefined), `${label(role)} seats set to ${next}.`)
+    await run(() => bridge.setSeatCount({ role, seats: next }).then(() => undefined), `${roleLabel(role)} seats set to ${next}.`)
   }
 
   async function submitRename(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -129,7 +138,7 @@ export function UsersAndSeats({ bridge, currentUser }: Props) {
       <section className="panel" aria-labelledby="counts-heading">
         <div className="panel__heading"><h2 id="counts-heading">Seats</h2><p>A seat is one person's sign-in. Changing a count adds or removes seats; it never changes an existing person's account.</p></div>
         <div className="seat-counts">
-          {SIZED.map(({ role, label: roleLabel }) => {
+          {SIZED.map((role) => {
             const entry = counts.find((candidate) => candidate.role === role)
             const atCap = entry?.licenceCap !== null && entry?.licenceCap !== undefined && (entry?.seats ?? 0) >= entry.licenceCap
             // Both sides default, because on the first render the snapshot has not arrived and `counts` is empty. The
@@ -138,7 +147,7 @@ export function UsersAndSeats({ bridge, currentUser }: Props) {
             const atFloor = (entry?.seats ?? 0) <= (entry?.activeAccounts ?? 0)
             return (
               <div className="seat-count" key={role}>
-                <span className="seat-count__role">{roleLabel}</span>
+                <span className="seat-count__role">{roleLabel(role)}</span>
                 <strong className="seat-count__value">{entry?.seats ?? 0}</strong>
                 <span className="seat-count__detail">
                   {entry?.activeAccounts ?? 0} in use
@@ -166,7 +175,7 @@ export function UsersAndSeats({ bridge, currentUser }: Props) {
               <tr key={seat.id}>
                 <td>{seat.fullName}</td>
                 <td><code>{seat.username}</code></td>
-                <td>{label(seat.role as SizedRole)}</td>
+                <td>{roleLabel(seat.role)}</td>
                 <td>
                   {seat.needsPassword
                     ? <span className="badge badge--warning">Needs password</span>
@@ -226,7 +235,7 @@ export function UsersAndSeats({ bridge, currentUser }: Props) {
         <dl className="role-summary">
           {summary.map((entry) => (
             <div key={entry.role}>
-              <dt>{label(entry.role as SizedRole)}</dt>
+              <dt>{roleLabel(entry.role)}</dt>
               <dd>{entry.summary}</dd>
             </div>
           ))}
@@ -296,10 +305,6 @@ export function UsersAndSeats({ bridge, currentUser }: Props) {
       )}
     </div>
   )
-}
-
-function label(role: SizedRole | string): string {
-  return role === 'ACCOUNT' ? 'Account' : role === 'USER' ? 'User' : role === 'SUPERVISOR' ? 'Supervisor' : 'Admin'
 }
 
 function message(caught: unknown): string {

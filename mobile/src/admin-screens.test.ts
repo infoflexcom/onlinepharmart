@@ -341,9 +341,12 @@ describe('the more screen', () => {
     expect(text).toContain('Wholesale on')
     expect(text).toContain('Turn wholesale off')
     expect(text).toContain('Discount limit 10%')
-    // The two till roles are named differently: an Account is not a cashier, and the desktop's seats screen agrees.
-    expect(text).toContain('Cashier · amaka')
+    // The two till roles are named as the desktop names them. This row used to say "Cashier" for a User while the
+    // seats screen sized the same person as a "User" — one table, in `packages/core/src/roles.ts`, now supplies the
+    // word to the phone, the shell, the seats screen, the setup wizard and the demo panel alike.
+    expect(text).toContain('User · amaka')
     expect(text).toContain('Account · bisi')
+    expect(text, 'the retired word names no role on the phone').not.toContain('Cashier ·')
     expect(text, 'no role the list can no longer carry').not.toContain('Supervisor')
     expect(text).toContain('Install this app on your phone')
     // Installing is described for both platforms the brief names, and iPhone states Safari is required.

@@ -12,7 +12,7 @@ import type { InventoryOverview } from '@shared/inventory/types'
 import { pagesForRole } from '@shared/auth/policy'
 import { can } from '../../../../packages/core/src/capabilities'
 import { resolveRole } from '../../../../packages/core/src/roles'
-import { STORED_ROLES } from '../../../../packages/core/src/roles'
+import { ROLES, ROLE_LABELS, STORED_ROLES } from '../../../../packages/core/src/roles'
 import { AppShell } from './AppShell'
 
 /**
@@ -264,6 +264,33 @@ describe('what the shell says about the person signed in', () => {
       const withMobile = STORED_ROLES.filter((role) => role !== 'CASHIER').filter((role) => pagesForRole(role, edition).includes('mobile'))
       expect(withMobile, `${edition} edition`).toEqual(['ADMIN'])
     }
+  })
+
+  it('names the signed-in person as the role they hold, in both places the shell says it', async () => {
+    // The sidebar and the top bar each name the role, and both must say the same word the seats screen, the setup
+    // wizard and the Admin's phone say — one table in `packages/core/src/roles.ts` supplies it to all of them.
+    for (const role of ROLES) {
+      const { container: shell } = await mountShell(user(role))
+      expect(shell.querySelector('.sidebar-role')?.textContent, `${role} in the sidebar`).toBe(ROLE_LABELS[role])
+      expect(shell.querySelector('.shell-user-menu small')?.textContent, `${role} in the top bar`).toBe(ROLE_LABELS[role])
+    }
+  })
+
+  it('does not call an Account a Cashier, which is what the sidebar said', async () => {
+    // The shell's own table was `if ADMIN ... if SUPERVISOR ... return 'Cashier'`, so every role that was neither was
+    // named by the word the vocabulary retired when CASHIER split into ACCOUNT and USER. An Account was told they were
+    // a cashier on the desktop while the Admin sized them as an "Account" two screens away, and the phone — after an
+    // earlier fix — named them "Account" too. Three screens, one person, two names.
+    const { container: shell } = await mountShell(user('ACCOUNT'))
+    expect(shell.querySelector('.sidebar-role')?.textContent).toBe('Account')
+    expect(textOf(shell), 'and the retired word is nowhere in the shell').not.toContain('Cashier')
+  })
+
+  it('names a legacy CASHIER row as the User it resolves to', async () => {
+    // `users.role` may still hold the deprecated value. The name shown is the name of the role it resolves to, which is
+    // what the door, the pages and the till have always treated it as.
+    const { container: shell } = await mountShell(user('CASHIER', 'user-legacy'))
+    expect(shell.querySelector('.sidebar-role')?.textContent).toBe(ROLE_LABELS.USER)
   })
 })
 

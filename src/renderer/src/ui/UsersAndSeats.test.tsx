@@ -6,6 +6,7 @@ import type { InfoflexBridge } from '@shared/bridge'
 import type { PublicUser } from '@shared/auth/types'
 import type { TeamSnapshot } from '../../../services/team-service'
 import { UsersAndSeats } from './UsersAndSeats'
+import { roleLabel } from '../../../../packages/core/src/roles'
 
 /**
  * The Users and Seats screen, mounted into a real DOM.
@@ -206,6 +207,31 @@ describe('the seat counts obey the licence on the screen, not only in the servic
     await act(async () => { buttons(/Add one/u)[0]!.click() })
     expect(stub.setSeatCount).toHaveBeenCalledWith({ role: 'ACCOUNT', seats: 2 })
   })
+
+  it('names each seat by the role it holds, including the Admin row this screen cannot size', async () => {
+    await mountWith(snapshot({ seats: [
+      seat({ id: 'seat-admin', username: 'ada', fullName: 'Ada Admin', role: 'ADMIN' }),
+      seat({ id: 'seat-account', username: 'account1', fullName: 'Bisi Adeyemi', role: 'ACCOUNT' }),
+      seat({ id: 'seat-user', username: 'user1', fullName: 'Amaka Obi', role: 'USER' }),
+      seat({ id: 'seat-supervisor', username: 'supervisor1', fullName: 'Sade Balogun', role: 'SUPERVISOR' }),
+    ] }))
+    const roles = [...container.querySelectorAll<HTMLTableRowElement>('.data-table tbody tr')]
+      .map((row) => row.querySelectorAll('td')[2]?.textContent)
+    // The Admin row is the reason this screen's old label function ended in a fall-through: it named anything it had
+    // not been given 'Admin', which happened to be right for the one role it was never handed a SizedRole for. Right by
+    // accident is not a table, and the same fall-through named an unknown value 'Admin' in a confirmation message.
+    expect(roles).toEqual(['Admin', 'Account', 'User', 'Supervisor'])
+    expect(roles).toEqual(['ADMIN', 'ACCOUNT', 'USER', 'SUPERVISOR'].map((role) => roleLabel(role)))
+  })
+
+  it('names the three sized roles as the shell, the setup wizard and the phone name them', async () => {
+    await mountWith(snapshot())
+    const names = [...container.querySelectorAll<HTMLElement>('.seat-count__role')].map((node) => node.textContent)
+    // Written out first: these three words are what the screen showed when it was already right, and what the shell and
+    // the phone disagreed with. Then derived from the shared table, so the four surfaces cannot drift again.
+    expect(names).toEqual(['Account', 'User', 'Supervisor'])
+    expect(names).toEqual(['ACCOUNT', 'USER', 'SUPERVISOR'].map((role) => roleLabel(role)))
+  })
 })
 
 describe('the limits modal converts what the customer typed into what the schema stores', () => {
@@ -320,5 +346,9 @@ describe('a failure is shown rather than swallowed', () => {
     await mountWith(snapshot())
     await act(async () => { buttons(/Add one/u)[0]!.click() })
     expect(container.querySelector('.form-status')).not.toBeNull()
+    // And it names the role it changed. The confirmation is built from a role-to-word function whose last branch named
+    // a role it had not been given — 'Admin', the one role this screen cannot size at all — so a message about an
+    // Account count could have read as one about the Admin. The words are asserted, not just the element.
+    expect(container.querySelector('.form-status')?.textContent).toContain('Account seats set to 2.')
   })
 })

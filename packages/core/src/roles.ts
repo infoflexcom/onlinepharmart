@@ -52,6 +52,46 @@ export function resolveRole(value: unknown): Role | null {
   return null
 }
 
+/**
+ * The name each role is shown as, everywhere the product shows one.
+ *
+ * Seven places were spelling these words for themselves: the shell's sidebar, the seats screen's rows, the seats
+ * screen's confirmation message, the seats *service*'s refusal messages, the setup wizard's steppers, the demo panel's
+ * list of sample logins and the Admin's phone. They did not agree. The shell named every role that was not the Admin or
+ * the Supervisor "Cashier", so a signed-in Account was called a cashier on the desktop while the Admin sized them as an
+ * "Account" two screens away; the phone said "Cashier" for a User the seats screen called "User"; the demo panel called
+ * a promoted Admin a cashier; and two message builders ended in a name for a role they had not been given, one of them
+ * "Admin" — the one role the screen cannot size at all.
+ *
+ * "Cashier" is not one of these names. It was the pre-split word for the person at the till, and `CASHIER` became two
+ * roles, so it is no longer the name of either. It survives in the product as ordinary English — the receipt, audit and
+ * report tables have a "Cashier" column meaning whoever rang that sale up — and that is a column heading about a person
+ * who did a thing, not a role label, and is deliberately not touched.
+ */
+export const ROLE_LABELS: Readonly<Record<Role, string>> = {
+  ADMIN: 'Admin',
+  ACCOUNT: 'Account',
+  USER: 'User',
+  SUPERVISOR: 'Supervisor',
+}
+
+/**
+ * The name to show for a role, resolved first so a legacy `CASHIER` row is named as the `USER` it became.
+ *
+ * Refuses, rather than falling back, for a value that is not a role. There is no honest name for one, and every
+ * fallback tried here named a role the person does not hold — which on a screen is worse than no name, because the
+ * Admin then acts on it: they size seats against a role, or read a refusal as being about somebody else. The same
+ * reasoning as `TeamService.toSeat`, which refuses to report a seat under a role it cannot place.
+ *
+ * Nothing reachable can hand this an unknown value: the `users.role` column's CHECK admits five and all five resolve,
+ * and the door refuses sign-in to anything else. It is refused out loud because the alternative is a guess.
+ */
+export function roleLabel(value: unknown): string {
+  const role = resolveRole(value)
+  if (role === null) throw new Error(`There is no name for the role "${String(value)}".`)
+  return ROLE_LABELS[role]
+}
+
 /** True for the roles that may operate a till: take an order and a payment. */
 export function isTillRole(role: Role): boolean {
   return role === 'ACCOUNT' || role === 'USER'

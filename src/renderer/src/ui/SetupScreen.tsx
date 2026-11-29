@@ -3,6 +3,7 @@ import { CUSTOM_CURRENCY_OPTION, CURRENCIES, createCustomCurrency, getCurrency, 
 import { defaultDisplayOptions, formatMoney, type MoneyDisplayOptions } from '@shared/currency/money'
 import type { InfoflexBridge } from '@shared/bridge'
 import type { FirstRunInput, ShopSettings, SetupContext, TeamSizeInput } from '@shared/shop/types'
+import { roleLabel, type Role } from '../../../../packages/core/src/roles'
 
 interface Props {
   bridge: InfoflexBridge
@@ -15,23 +16,25 @@ interface Props {
 /**
  * The three roles the Admin sizes, with the explanation the brief asks for in plain words.
  *
- * The role names come from `SIZED_ROLES` rather than being written here, so renaming a role or adding a fourth is one
- * edit; only the sentences, which are editorial, live in this file.
+ * The role names come from `roleLabel` rather than being written here, so renaming a role or adding a fourth is one
+ * edit in the table that owns the vocabulary; only the sentences, which are editorial, live in this file. That is what
+ * this comment always claimed — it named `SIZED_ROLES`, the seats service's list, which this file never imported and
+ * whose labels it wrote out by hand. Each entry now says which role it is, and asks for the name.
  */
-const TEAM_ROLES: ReadonlyArray<{ key: 'account' | 'user' | 'supervisor'; label: string; summary: string }> = [
+const TEAM_ROLES: ReadonlyArray<{ key: 'account' | 'user' | 'supervisor'; role: Role; summary: string }> = [
   {
     key: 'account',
-    label: 'Account',
+    role: 'ACCOUNT',
     summary: 'Takes payment and finalises orders. Prints receipts and invoices, processes returns, and counts their own cash at the end of the day.',
   },
   {
     key: 'user',
-    label: 'User',
+    role: 'USER',
     summary: 'Picks goods and builds an order for the Account to finish. Cannot print, take payment or process returns.',
   },
   {
     key: 'supervisor',
-    label: 'Supervisor',
+    role: 'SUPERVISOR',
     summary: 'Reads the audit trail and checks stock. Writes nothing except audit notes. Cannot sell or approve.',
   },
 ]
@@ -267,17 +270,18 @@ export function SetupScreen({ bridge, settings, context, productName, onComplete
                 {TEAM_ROLES.map((entry) => {
                   const cap = context.seatCaps[entry.key]
                   const value = teamSize[entry.key]
+                  const label = roleLabel(entry.role)
                   return (
                     <div className="seat-stepper" key={entry.key}>
                       <div className="seat-stepper__heading">
-                        <strong>{entry.label}</strong>
+                        <strong>{label}</strong>
                         {cap !== null && <span className="seat-cap" data-at-cap={String(cap > 0 && value >= cap)}>{cap === 0 ? 'Not on this licence' : `Up to ${cap}`}</span>}
                       </div>
                       <p className="seat-stepper__note">{entry.summary}</p>
                       <div className="seat-stepper__controls">
-                        <button type="button" aria-label={`One fewer ${entry.label}`} disabled={saving || value <= 0} onClick={() => setTeamSize((current) => ({ ...current, [entry.key]: Math.max(0, current[entry.key] - 1) }))}>−</button>
+                        <button type="button" aria-label={`One fewer ${label}`} disabled={saving || value <= 0} onClick={() => setTeamSize((current) => ({ ...current, [entry.key]: Math.max(0, current[entry.key] - 1) }))}>−</button>
                         <input
-                          aria-label={`Number of ${entry.label} seats`}
+                          aria-label={`Number of ${label} seats`}
                           type="number" min={0} max={cap ?? 500} inputMode="numeric" value={value}
                           onChange={(event) => {
                             const next = Number(event.target.value)
@@ -287,7 +291,7 @@ export function SetupScreen({ bridge, settings, context, productName, onComplete
                             setTeamSize((current) => ({ ...current, [entry.key]: clamped }))
                           }}
                         />
-                        <button type="button" aria-label={`One more ${entry.label}`} disabled={saving || (cap !== null && value >= cap)} onClick={() => setTeamSize((current) => ({ ...current, [entry.key]: Math.min(current[entry.key] + 1, cap ?? 500) }))}>+</button>
+                        <button type="button" aria-label={`One more ${label}`} disabled={saving || (cap !== null && value >= cap)} onClick={() => setTeamSize((current) => ({ ...current, [entry.key]: Math.min(current[entry.key] + 1, cap ?? 500) }))}>+</button>
                       </div>
                     </div>
                   )

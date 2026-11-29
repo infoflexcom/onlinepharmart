@@ -14,7 +14,7 @@ import { DailyAuditWorkspace } from './DailyAuditWorkspace'
 import { MobileAccessWorkspace } from './MobileAccessWorkspace'
 import { MobileApprovalWatcher } from './MobileApprovalWatcher'
 import { can } from '../../../../packages/core/src/capabilities'
-import { resolveRole } from '../../../../packages/core/src/roles'
+import { resolveRole, roleLabel } from '../../../../packages/core/src/roles'
 
 interface Props {
   bridge: InfoflexBridge
@@ -149,12 +149,6 @@ function pageLabel(page: AppPage): string {
     orders: 'Orders / Receipts',
   }
   return labels[page]
-}
-
-function roleLabel(role: PublicUser['role']): string {
-  if (role === 'ADMIN') return 'Admin'
-  if (role === 'SUPERVISOR') return 'Supervisor'
-  return 'Cashier'
 }
 
 function initials(value: string): string {

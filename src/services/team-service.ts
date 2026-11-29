@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { hash as bcryptHash } from 'bcryptjs'
 import type Database from 'better-sqlite3'
 import { ASSIGNABLE_ROLES, type AssignableRole } from '../shared/auth/types'
-import { resolveRole, type Role } from '../../packages/core/src/roles'
+import { resolveRole, roleLabel, type Role } from '../../packages/core/src/roles'
 import type { PublicUser, UserPermissions } from '../shared/auth/types'
 import { validatePermissions } from './user-service'
 import { defaultPermissions } from '../shared/auth/policy'
@@ -204,13 +204,13 @@ export class TeamService {
 
     if (current.licenceCap !== null && change.seats > current.licenceCap) {
       throw new Error(
-        `This licence allows ${current.licenceCap} ${roleWord(change.role)} ${current.licenceCap === 1 ? 'account' : 'accounts'}. `
+        `This licence allows ${current.licenceCap} ${roleLabel(change.role)} ${current.licenceCap === 1 ? 'account' : 'accounts'}. `
         + `Choose ${current.licenceCap} or fewer, or ask your vendor for more seats.`,
       )
     }
     if (change.seats < current.activeAccounts) {
       throw new Error(
-        `${current.activeAccounts} active ${roleWord(change.role)} ${current.activeAccounts === 1 ? 'account uses' : 'accounts use'} `
+        `${current.activeAccounts} active ${roleLabel(change.role)} ${current.activeAccounts === 1 ? 'account uses' : 'accounts use'} `
         + `a seat. Deactivate or change ${current.activeAccounts === 1 ? 'that account' : 'those accounts'} before lowering the count to ${change.seats}.`,
       )
     }
@@ -556,10 +556,6 @@ export class TeamService {
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(this.newId(), event.actor, event.action, JSON.stringify(event.metadata), event.deviceName, event.ipAddress, event.createdAt)
   }
-}
-
-function roleWord(role: SizedRole): string {
-  return role === 'ACCOUNT' ? 'Account' : role === 'USER' ? 'User' : 'Supervisor'
 }
 
 function capitalise(value: string): string {
