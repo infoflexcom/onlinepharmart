@@ -351,3 +351,108 @@ describe('ProductInventoryService', () => {
     }
   })
 })
+
+/**
+ * The shop setting behind the brief's "cost only if the Admin enables it".
+ *
+ * `supervisor_sees_cost` shipped in migration 017, is read and written by the seats service, and is a labelled toggle
+ * on the Users and Seats screen — and nothing read it. Every cost decision in this service was spelled
+ * `actor.role === 'ADMIN'`, so the toggle saved, came back ticked, and changed nothing a Supervisor could see. Its
+ * promise has been corrected along with the behaviour: it used to claim it added "buying cost and margin", and margin
+ * lives in the day report, which a Supervisor cannot open in any edition. These tests are written against the setting,
+ * not against the role — the role half was already covered by the first test in this file.
+ */
+describe('the shop setting that lets a Supervisor see cost', () => {
+  function actorFor(
+    harness: ReturnType<typeof createHarness>,
+    id: string,
+    username: string,
+    role: InventoryActor['role'],
+  ): InventoryActor {
+    harness.database.prepare('INSERT INTO users (id, username, password_hash, role, full_name) VALUES (?, ?, ?, ?, ?)')
+      .run(id, username, 'not-a-real-hash', role, username)
+    return { id, username, role }
+  }
+
+  /** The toggle, written the way the seats service writes it. Off is the default the migration ships. */
+  function setSupervisorSeesCost(harness: ReturnType<typeof createHarness>, on: boolean): void {
+    harness.database.prepare('UPDATE settings SET supervisor_sees_cost = ? WHERE id = 1').run(on ? 1 : 0)
+  }
+
+  function costSeenBy(actor: InventoryActor, harness: ReturnType<typeof createHarness>): bigint | null {
+    return harness.inventory.listProducts(actor, 'PHARMACY', '1234567890123')[0]?.costMinor ?? null
+  }
+
+  /**
+   * Whether the export carries a cost column. Read off the header line as a whole, because the writer quotes its fields:
+   * splitting on commas yields `"cost"`, with the quotes, and an exact match would have said the column was missing.
+   * No other column in this export has "cost" anywhere in its name.
+   */
+  function exportHasCostColumn(actor: InventoryActor, harness: ReturnType<typeof createHarness>): boolean {
+    return harness.inventory.exportProductsCsv(actor, 'PHARMACY').split('\r\n')[0].includes('cost')
+  }
+
+  it('hides cost from a Supervisor while the setting is off, which is how every shop starts', () => {
+    const harness = createHarness()
+    try {
+      harness.inventory.createProduct(productDraft(), admin, 'PHARMACY')
+      const supervisor = actorFor(harness, 'inventory-supervisor', 'inventorysupervisor', 'SUPERVISOR')
+      // A Supervisor may open this page in every edition and sees every quantity, batch and reorder level. The cost is
+      // the one figure the brief makes conditional.
+      expect(costSeenBy(supervisor, harness)).toBeNull()
+      expect(exportHasCostColumn(supervisor, harness)).toBe(false)
+    } finally {
+      harness.close()
+    }
+  })
+
+  it('sends a Supervisor the cost, and the export column, once the Admin enables it', () => {
+    const harness = createHarness()
+    try {
+      harness.inventory.createProduct(productDraft(), admin, 'PHARMACY')
+      const supervisor = actorFor(harness, 'inventory-supervisor', 'inventorysupervisor', 'SUPERVISOR')
+      setSupervisorSeesCost(harness, true)
+      expect(costSeenBy(supervisor, harness), 'the figure the toggle promises').toBe(1000n)
+      expect(exportHasCostColumn(supervisor, harness), 'and the same in what they export').toBe(true)
+      // Turning it off again takes the figure away: the setting is read at the time of the read, not cached per session.
+      setSupervisorSeesCost(harness, false)
+      expect(costSeenBy(supervisor, harness)).toBeNull()
+      expect(exportHasCostColumn(supervisor, harness)).toBe(false)
+    } finally {
+      harness.close()
+    }
+  })
+
+  it('does not widen cost to an Account or a User, whatever the setting says', () => {
+    const harness = createHarness()
+    try {
+      harness.inventory.createProduct(productDraft(), admin, 'PHARMACY')
+      setSupervisorSeesCost(harness, true)
+      // The toggle is named after one role. The brief tells an Account "can view stock quantities (no cost)" and a User
+      // "CANNOT ... see cost", outright, so a setting about Supervisors must not become one about everybody.
+      const account = actorFor(harness, 'inventory-account', 'inventoryaccount', 'ACCOUNT')
+      const user = actorFor(harness, 'inventory-user', 'inventoryuser', 'USER')
+      expect(costSeenBy(account, harness), 'an Account').toBeNull()
+      expect(costSeenBy(user, harness), 'a User').toBeNull()
+      expect(exportHasCostColumn(account, harness)).toBe(false)
+      expect(exportHasCostColumn(user, harness)).toBe(false)
+      // Nor to a legacy row, which resolves to USER and not to the role the setting names.
+      expect(costSeenBy(cashier, harness), 'a deprecated CASHIER row').toBeNull()
+    } finally {
+      harness.close()
+    }
+  })
+
+  it('leaves what the Admin is sent unchanged either way', () => {
+    const harness = createHarness()
+    try {
+      harness.inventory.createProduct(productDraft(), admin, 'PHARMACY')
+      expect(costSeenBy(admin, harness)).toBe(1000n)
+      setSupervisorSeesCost(harness, true)
+      expect(costSeenBy(admin, harness), 'the setting adds a Supervisor, it does not move the Admin').toBe(1000n)
+      expect(exportHasCostColumn(admin, harness)).toBe(true)
+    } finally {
+      harness.close()
+    }
+  })
+})

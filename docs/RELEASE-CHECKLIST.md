@@ -829,6 +829,14 @@ a second PC, or the vendor's signing key, and are written down so they cannot be
   with nothing added. On the Server, try an Account: same sentence, and the audit log records
   `reason: wrong_application` with `passwordVerified: true`. Then turn on "Allow Admin sign-in on client PCs" and confirm
   the Admin can sign in on the Client **without restarting the app**.
+- [ ] **`needs manual check on real hardware` — the "Supervisor can see cost" toggle changes what a Supervisor is shown.**
+  With the toggle **off**, sign in as a Supervisor on a client PC and open Stock: the table shows quantities and prices
+  with **no Cost column at all** — not a column of dashes — and the note under it says costs are hidden. As the Admin,
+  turn the toggle on, then have the Supervisor reload that screen **without signing out**: the Cost column appears, with
+  the buying prices in it, and the note no longer claims costs are hidden. Turn it off and reload again: the column is
+  gone. In none of those states does an Account or a User see a Cost column, and an Account's day report still shows no
+  cost of sales and no gross profit. No browser in this repository has drawn the stock screen, and no client PC has read
+  the setting from a real database, so every one of those sentences is owed a look.
 - [ ] **`needs manual check on real hardware` — the two login pages look right at real screen sizes.** Full-screen logo
   with the soft navy overlay, logo, product name, tagline, store name in small type, app version, and the show/hide
   password control, on a 1366×768 till screen and on a 1920×1080 or larger back-office screen. Also at 125% and 150%

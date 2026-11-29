@@ -85,6 +85,20 @@ export function InventoryWorkspace({ bridge, bootstrap, user, mode, onNavigate }
   }, [refresh])
 
   const products = overview?.products ?? []
+  /**
+   * Whether to show a cost column at all, read off what the service sent rather than off who is signed in.
+   *
+   * This screen used to decide the question a second time — `const isAdmin = user.role === 'ADMIN'` — in a different
+   * process from the service that decides whether to send a cost, with nothing tying the two together. That is how the
+   * shop's "Supervisor can see cost" setting could be honoured by the service and still show nothing: the column would
+   * have stayed hidden for the one role the setting is about. There is now one decision, in
+   * `services/cost-visibility.ts`, and the screen follows it.
+   *
+   * A column of em-dashes under a heading reading "Cost" is worse than no column: it tells a person the figure exists
+   * and is being withheld from them, which is a different statement from "this product has no cost recorded" and one the
+   * screen has no way to tell apart. So the column exists exactly when a cost arrived.
+   */
+  const includeCost = products.some((product) => product.costMinor !== null)
   const selectedProduct = products.find((product) => product.id === selectedProductId) ?? null
   const alerts = overview?.alerts ?? []
   const lowStockCount = alerts.filter((alert) => alert.type === 'low_stock').length
@@ -439,13 +453,13 @@ export function InventoryWorkspace({ bridge, bootstrap, user, mode, onNavigate }
 
       {!showOrders && <section className="inventory-card inventory-products-card">
         <div className="inventory-section-heading"><div><span className="eyebrow eyebrow--gold">{mode === 'products' ? 'CATALOG' : 'ON-HAND STOCK'}</span><h3>{mode === 'products' ? 'Product list' : 'Stock by product'}</h3></div><span className="inventory-count">{products.length} products</span></div>
-        {products.length === 0 ? <div className="inventory-empty-state"><div className="inventory-empty-icon">◈</div><h4>{search ? 'No matching products' : 'No products yet'}</h4><p>{search ? 'Try another product name, SKU, or barcode.' : 'Add products manually or import a CSV / Excel product list.'}</p>{isAdmin && !search && mode === 'products' && <button className="inventory-primary" type="button" onClick={startCreate}>Add the first product</button>}</div> : <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>Product</th><th>Barcode / unit</th><th>On hand</th><th>Retail price</th>{isAdmin && <th>Cost</th>}<th>Status</th><th>Actions</th></tr></thead><tbody>
+        {products.length === 0 ? <div className="inventory-empty-state"><div className="inventory-empty-icon">◈</div><h4>{search ? 'No matching products' : 'No products yet'}</h4><p>{search ? 'Try another product name, SKU, or barcode.' : 'Add products manually or import a CSV / Excel product list.'}</p>{isAdmin && !search && mode === 'products' && <button className="inventory-primary" type="button" onClick={startCreate}>Add the first product</button>}</div> : <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>Product</th><th>Barcode / unit</th><th>On hand</th><th>Retail price</th>{includeCost && <th>Cost</th>}<th>Status</th><th>Actions</th></tr></thead><tbody>
           {products.map((product) => <tr key={product.id} className={selectedProductId === product.id ? 'is-selected' : ''} onClick={() => setSelectedProductId(product.id)}>
             <td><strong>{product.name}</strong><span>{product.sku}{product.brand ? ` · ${product.brand}` : ''}</span></td>
             <td><span>{product.barcode || '—'}</span><small>{product.packSizeUnits > 1 ? `${product.packSizeUnits} ${product.unit} / pack` : product.unit}</small></td>
             <td><strong>{formatQuantity(product.quantityMilli)}</strong><small>{product.reorderLevelMilli > 0n ? `Reorder at ${formatQuantity(product.reorderLevelMilli)}` : ''}</small></td>
             <td>{formatMoney(product.retailPriceMinor, currency, display)}</td>
-            {isAdmin && <td>{product.costMinor === null ? '—' : formatMoney(product.costMinor, currency, display)}</td>}
+            {includeCost && <td>{product.costMinor === null ? '—' : formatMoney(product.costMinor, currency, display)}</td>}
             <td><span className={product.isActive ? 'inventory-status is-active' : 'inventory-status'}>{product.isActive ? 'Active' : 'Inactive'}</span></td>
             <td className="inventory-row-actions" onClick={(event) => event.stopPropagation()}>
               {isAdmin && <><button type="button" onClick={() => startEdit(product)}>Edit</button>{mode === 'stock' && <button type="button" onClick={() => beginStockAction('receive', product)}>Receive</button>}</>}
@@ -453,7 +467,10 @@ export function InventoryWorkspace({ bridge, bootstrap, user, mode, onNavigate }
             </td>
           </tr>)}
         </tbody></table></div>}
-        {mode === 'products' && <p className="inventory-permission-note">{isAdmin ? 'Product prices and costs are Admin-managed. All edits are audited.' : 'View-only access. Costs are hidden and product price edits are restricted to the Admin.'}</p>}
+        {/* The note describes the screen it is on, so it follows the same fact: promising "costs are hidden" beside a
+            column of costs would be the screen contradicting itself in one sentence. Both sentences stay as written —
+            a Supervisor who may read a cost still may not set one, which is what "Admin-managed" says. */}
+        {mode === 'products' && <p className="inventory-permission-note">{includeCost ? 'Product prices and costs are Admin-managed. All edits are audited.' : 'View-only access. Costs are hidden and product price edits are restricted to the Admin.'}</p>}
       </section>}
 
       {mode === 'products' && supermarket && selectedProduct?.weighedItem && <WeighedItemCalculator bridge={bridge} product={selectedProduct} currency={currency} display={display} />}

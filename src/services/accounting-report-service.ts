@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { can } from '../../packages/core/src/capabilities'
 import { resolveRole } from '../../packages/core/src/roles'
+import { actorMaySeeCost } from './cost-visibility'
 import type Database from 'better-sqlite3'
 import { parseMoneyExact } from '../currency/parse'
 import { formatMoney, roundHalfUp } from '../currency/money'
@@ -167,7 +168,13 @@ export class AccountingReportService {
     validateEdition(edition)
     const period = normalizePeriod(input, this.now())
     const settings = this.shop.readSettings()
+    // Two different questions were both spelled `actor.role === 'ADMIN'` in this method, and only one of them is about
+    // the Admin. `isAdmin` below scopes *whose* sales are counted — the day's, or this person's own. `seesCost` decides
+    // whether cost of sales and gross profit are sent at all, which is the brief's cost rule and therefore also the shop
+    // setting: an Account is told "no cost" outright, a Supervisor "cost only if the Admin enables it". Keeping them
+    // apart is what lets the setting mean something here without widening anybody's view of the day.
     const isAdmin = actor.role === 'ADMIN'
+    const seesCost = actorMaySeeCost(this.database, actor)
     const dailyMap = new Map(period.days.map((day) => [day, emptyDay(day)]))
     const userMap = new Map<string, MutableUser>()
     let grossSalesMinor = 0n
@@ -319,7 +326,7 @@ export class AccountingReportService {
       const user = this.getOrCreateUser(userMap, userId, '', actor)
       user.cogsMinor += amount
     }
-    const cogsVisible = isAdmin ? cogsMinor : null
+    const cogsVisible = seesCost ? cogsMinor : null
     const netSalesMinor = totalSalesMinor - returnsMinor
     const summary = {
       grossSalesMinor,
@@ -332,7 +339,7 @@ export class AccountingReportService {
       refundsMinor,
       netSalesMinor,
       cogsMinor: cogsVisible,
-      grossProfitMinor: isAdmin ? netSalesMinor - cogsMinor : null,
+      grossProfitMinor: seesCost ? netSalesMinor - cogsMinor : null,
       returnTransactions,
     }
 
@@ -351,8 +358,8 @@ export class AccountingReportService {
           discountsMinor: user.discountsMinor,
           returnsMinor: user.returnsMinor,
           netSalesMinor: userNet,
-          cogsMinor: isAdmin ? user.cogsMinor : null,
-          grossProfitMinor: isAdmin ? userNet - user.cogsMinor : null,
+          cogsMinor: seesCost ? user.cogsMinor : null,
+          grossProfitMinor: seesCost ? userNet - user.cogsMinor : null,
         }
       })
       .sort((left, right) => left.totalSalesMinor === right.totalSalesMinor
@@ -374,8 +381,8 @@ export class AccountingReportService {
         returnsMinor: day.returnsMinor,
         refundsMinor: day.refundsMinor,
         netSalesMinor: net,
-        cogsMinor: isAdmin ? day.cogsMinor : null,
-        grossProfitMinor: isAdmin ? net - day.cogsMinor : null,
+        cogsMinor: seesCost ? day.cogsMinor : null,
+        grossProfitMinor: seesCost ? net - day.cogsMinor : null,
       }
     })
 

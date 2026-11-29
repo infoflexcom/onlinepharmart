@@ -1860,6 +1860,31 @@ element appeared, the demo panel 1, and its fixture stops carrying `role: 'CASHI
 last round, so the panel was tested against a state the product no longer produces. Fourteen mutations, each naming one
 site, were applied one at a time and all fourteen were caught.
 
+The brief makes cost two rules rather than one: an ACCOUNT may "view stock quantities (no cost)", a USER "CANNOT ... see
+cost", and a SUPERVISOR sees "ALL stock available (... **cost only if the Admin enables it**)". Migration 017 shipped the
+column for that third sentence, the seats service read and wrote it, and the Users and Seats screen offered it as a toggle
+promising it "adds buying cost and margin" — and nothing in the product read it. Thirteen places decided the question as
+`actor.role === 'ADMIN'`: six in the inventory service, six in the report service, and one in the stock screen, which is
+why fixing the services alone would have shown nothing. Two processes, one question, nothing tying them together.
+
+`maySeeCost(role, supervisorSeesCost)` now lives beside the capabilities — deliberately not as a grant of `see_cost` to
+SUPERVISOR, which would make cost unconditional and contradict the sentence, since `policy.ts` builds every page list from
+those sets — and `src/services/cost-visibility.ts` owns the read, at the moment of the decision rather than per session.
+The screen renders what it was sent: the column exists exactly when a cost arrived, because a column of dashes under a
+heading reading "Cost" claims the figure is being withheld rather than that no cost was recorded, and the screen cannot
+tell those apart. `adminReports` stays Admin-only on purpose — it holds the audit log, the stocktakes and the top sellers
+alongside the two blocks that carry unit costs, so opening it to anybody who may see a cost would hand over all of it. The
+report service's other `isAdmin`, which decides *whose* sales are counted, is a different question and is left alone. The
+toggle's copy no longer promises margin, which lives in a report a Supervisor cannot open in any edition.
+
+Comparing the preview against the host method by method found a second defect with nothing to do with cost: its
+`getInventoryOverview` required the `products` page where the host requires `stock`, and the host has a comment saying
+that gating the call on products was already recognised as a mistake. In the browser demo an Account, a User and a
+Supervisor — all offered the Stock page by the same policy the preview reads — were refused the only call that screen
+makes. `packages/core/src/capabilities.test.ts` (6) and `InventoryWorkspace.test.tsx` (4) are new, the inventory service
+gains 4, the report service 1 and the preview 3. Seventeen mutations, fourteen caught; three survive as equivalent on
+every reachable path, and a fourth "survival" was the sweep's own anchor failing to match — nothing had been mutated.
+
 `user-role-assignment.test.ts` is 9 tests over creation, re-saving and upgrading, and the permissions a new account
 starts with; `mobile-admin-service.test.ts` gains 5 over who the phone lists and edits; `preview-bridge-roles.test.ts`
 is 10 over the preview's two written-out role gates, the sibling of the returns gate that decides a sale approval having

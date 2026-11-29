@@ -211,7 +211,7 @@ export function UsersAndSeats({ bridge, currentUser }: Props) {
         <label className="toggle">
           <input type="checkbox" checked={settings.supervisorSeesCost} disabled={busy}
             onChange={(event) => void run(() => bridge.updateTeamSettings({ supervisorSeesCost: event.target.checked }), 'Saved.')} />
-          <span><b>Supervisor can see cost</b><small>Off by default. A Supervisor sees stock quantities either way; this adds buying cost and margin.</small></span>
+          <span><b>Supervisor can see cost</b><small>Off by default. A Supervisor sees stock quantities either way; this adds the buying cost to what they are shown.</small></span>
         </label>
         <label className="toggle">
           <input type="checkbox" checked={settings.singleLoginPerAccount} disabled={busy}

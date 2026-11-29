@@ -136,6 +136,30 @@ export function rolesWith(capability: Capability): readonly Role[] {
   return order.filter((role) => capabilitiesFor(role).has(capability))
 }
 
+/**
+ * Who may be sent a cost figure — buying cost, cost of sales, margin.
+ *
+ * Two rules, because the brief writes two. Every role is told plainly: an ACCOUNT "can view stock quantities (no
+ * cost)", a USER "CANNOT ... see cost". A SUPERVISOR is the exception, and the exception is conditional: they view "ALL
+ * stock available (quantities, batches, expiry, reorder level, reserved quantity; **cost only if the Admin enables
+ * it**)". What the Admin enables is `supervisor_sees_cost`, the "Supervisor can see cost" toggle on the Users and Seats
+ * screen, off by default.
+ *
+ * So this is `see_cost` plus one named exception, and deliberately not a grant of `see_cost` to SUPERVISOR: putting the
+ * capability in the role's set would make cost unconditional and contradict the sentence above, and the capability table
+ * is what `policy.ts` builds its page and route lists from. A shop-level setting is a different kind of fact from a
+ * role's capabilities, and it is read at the time of the read so an Admin who turns it off is obeyed by the next query
+ * rather than by the next sign-in.
+ *
+ * `role` is a resolved role, so `null` — a value nobody recognises — is refused. Cost is the figure a shop least wants
+ * sent to a role it has never heard of.
+ */
+export function maySeeCost(role: Role | null, supervisorSeesCost: boolean): boolean {
+  if (role === null) return false
+  if (can(role, 'see_cost')) return true
+  return role === 'SUPERVISOR' && supervisorSeesCost
+}
+
 /** True when the role holds the capability. The single decision point for capability questions. */
 export function can(role: Role, capability: Capability): boolean {
   return capabilitiesFor(role).has(capability)

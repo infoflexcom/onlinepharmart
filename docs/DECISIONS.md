@@ -1980,3 +1980,62 @@ words rather than only that a status element appeared, the demo panel one, and i
 `role: 'CASHIER'` — a row the seeder stopped writing in the previous round, so the panel was being tested against a
 state the product no longer produces. Fourteen mutations were applied one at a time, each naming a different site, and
 all fourteen were caught.
+
+## A setting nobody read
+
+The brief writes three sentences about cost, and they are not three versions of one sentence. An ACCOUNT "can view stock
+quantities **(no cost)**". A USER "CANNOT print anything, take payment, process returns, **see cost**, edit stock or
+prices, or see reports". A SUPERVISOR "views ALL stock available (quantities, batches, expiry, reorder level, reserved
+quantity; **cost only if the Admin enables it**)".
+
+So cost is two rules and not one: a capability, and an exception for a single role that the Admin controls. Migration 017
+shipped the column for that exception, the seats service read and wrote it, and the Users and Seats screen offered it as a
+labelled toggle promising that it "adds buying cost and margin". Nothing else in the product read it. Thirteen places
+decided the whole question as `actor.role === 'ADMIN'` — six in the inventory service, six in the report service, and one
+in the stock screen — so the toggle saved, the screen said "Saved.", the box was still ticked after a restart, and a
+Supervisor saw precisely what they had seen before.
+
+The screen is the half worth dwelling on, because fixing the services alone would have changed nothing a person could
+see. `InventoryWorkspace` hid the column behind its own `isAdmin`, in a different process from the service that decides
+whether to send a cost, with nothing tying the two together: a service that started honouring the setting would have been
+sending figures to a screen that threw them away. So the screen now renders what it was given — the column exists exactly
+when a cost arrived. A column of em-dashes under a heading reading "Cost" would be worse than no column, because it says
+the figure exists and is being withheld from you, which is a different statement from "this product has no cost recorded"
+and one the screen has no way to tell apart.
+
+`maySeeCost(role, supervisorSeesCost)` lives in the package that owns the capabilities, and it is deliberately *not* a
+grant of `see_cost` to SUPERVISOR. Adding the capability to the role's set would make cost unconditional and contradict
+the sentence it exists to encode, and `policy.ts` builds every page and route list from those sets — a capability is a
+fact about a role, while this is a fact about a shop. `src/services/cost-visibility.ts` owns the SQL that reads the
+setting, so the column is named in one place, and reads it at the moment of the decision rather than per session: an
+Admin who turns it off is obeyed by the next query, not by the next sign-in.
+
+Two things did not move, on purpose. `adminReports` stays Admin-only. It is a single block holding the stock valuation
+and the pharmacy expiry lots — both of which carry unit costs — alongside the audit log, the stocktakes, the top sellers
+and user performance, so opening it to "anybody who may see a cost" would have handed a Supervisor all of that to reach
+two of it. And the report service's *other* `isAdmin` decides whose sales are counted, the day's or this person's own;
+that is a different question with a different owner, and what an Account should see there is a product decision rather
+than a mechanical one, so it is left alone and left visible.
+
+The browser preview was wrong twice, and the second time had nothing to do with cost. Comparing it against the host
+method by method — fifteen methods, each with a page it requires — found one disagreement: `getInventoryOverview`
+required the `products` page where the host requires `stock`, and the host carries a comment saying that gating this call
+on products was already recognised as a mistake there, because `products` means "may edit products". In the demo an
+Account, a User and a Supervisor — all three offered the Stock page by the same policy the preview reads — were refused
+the only call that screen makes, so a prospective customer clicking through was told that three of the four roles cannot
+see stock. The preview now asks for `stock` and withholds cost by the same rule, reading the shop's own setting from the
+state its team screen writes.
+
+The toggle's copy promised it added "buying cost and margin". Margin lives in the day report, which a Supervisor cannot
+open in any edition, so the copy says what the setting does instead.
+
+`packages/core/src/capabilities.test.ts` is new — six tests over a rule the whole product now asks, in the package's
+second test file. The inventory service gains four over the setting, the report service one over what it must not widen,
+`InventoryWorkspace.test.tsx` is new with four (the stock screen had no test of its own, and it is the screen this
+changes), and the preview gains three, including one that every role the host lets look at stock can load it in the demo
+too. Seventeen mutations were applied one at a time and fourteen were caught. Three survive because each is equivalent on
+every reachable path: the purchase-order costs sit behind `assertAdmin`, the report's cost lines behind `view_reports`,
+which a Supervisor does not hold, and the preview's export behind the products page. A fourth survival turned out to be
+false — the mutation's anchor did not match, so nothing had been changed and the tests passed against the fixed file;
+re-run with the anchor verified, it is caught by three tests. A surviving mutation is a claim about the tests, and it is
+worth checking that the mutation happened.

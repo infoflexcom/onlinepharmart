@@ -290,3 +290,74 @@ describe('printing from the browser preview', () => {
     await expect(bridge.recordPosReceiptPrint('999', 'THERMAL_80')).rejects.not.toThrow(/cannot print documents/iu)
   })
 })
+
+/**
+ * Stock and cost in the browser preview.
+ *
+ * The preview is a second implementation of the same product: the shell, the screens and the pages are the real ones,
+ * and the data layer stands in for the host. That makes it a place where a rule the host got right can be quietly wrong,
+ * and nothing compares the two. It was, twice, in the one screen this round is about.
+ *
+ * The host gates `getInventoryOverview` on the **stock** page, with a comment saying why: gating it on `products` means
+ * "may edit products", which withholds stock from the roles that exist to look at it (`desktop-host-controller.ts:413`).
+ * The preview still gated it on `products`, so an Account, a User and a Supervisor — all three offered the Stock page by
+ * the same policy the preview reads — were refused the only call that screen makes, and a prospective customer clicking
+ * through the demo was told three of the four roles cannot see stock.
+ *
+ * And cost: the preview decided it with `user.role === 'ADMIN'`, the spelling this round replaces everywhere else, so the
+ * shop's "Supervisor can see cost" toggle — which the preview stores, serves on its team snapshot and lets the Admin
+ * tick — changed nothing there either.
+ */
+describe('stock in the preview, for every role the shipped app lets look at it', () => {
+  async function shopWithOneProduct(): Promise<InfoflexBridge> {
+    const bridge = await shopWithEveryRole()
+    await signInAs(bridge, 'admin')
+    await bridge.saveProduct(productDraft())
+    return bridge
+  }
+
+  async function costSeenBy(bridge: InfoflexBridge, username: string): Promise<bigint | null> {
+    await signInAs(bridge, username)
+    const overview = await bridge.getInventoryOverview()
+    return overview.products[0]?.costMinor ?? null
+  }
+
+  it('loads the stock screen for every role the host loads it for', async () => {
+    const bridge = await shopWithOneProduct()
+    // Mirrored from the host rather than imported: the renderer must not pull in the host, and a test that derived this
+    // from the preview would pass whatever the preview did. The host's page for this call is `stock`, so the roles that
+    // may load it are the roles the policy gives `stock` to — which is all four.
+    for (const username of ['admin', 'bola', 'chidi', 'sade']) {
+      await signInAs(bridge, username)
+      const overview = await bridge.getInventoryOverview()
+      expect(overview.products, username).toHaveLength(1)
+      expect(overview.products[0]?.sku, username).toBe('VC-500')
+    }
+  })
+
+  it('sends the cost to the Admin and to nobody else, while the setting is off', async () => {
+    const bridge = await shopWithOneProduct()
+    expect(await costSeenBy(bridge, 'admin')).toBe(12_000n)
+    // The brief: an Account "can view stock quantities (no cost)", a User "CANNOT ... see cost".
+    expect(await costSeenBy(bridge, 'bola'), 'an Account').toBeNull()
+    expect(await costSeenBy(bridge, 'chidi'), 'a User').toBeNull()
+    expect(await costSeenBy(bridge, 'sade'), 'a Supervisor, until the Admin says otherwise').toBeNull()
+  })
+
+  it('sends a Supervisor the cost once the Admin enables it, and nobody else', async () => {
+    const bridge = await shopWithOneProduct()
+    await signInAs(bridge, 'admin')
+    await bridge.updateTeamSettings({ supervisorSeesCost: true })
+
+    expect(await costSeenBy(bridge, 'sade'), 'the role the setting names').toBe(12_000n)
+    // The setting is not a switch for "everybody who is not the Admin".
+    expect(await costSeenBy(bridge, 'bola'), 'an Account').toBeNull()
+    expect(await costSeenBy(bridge, 'chidi'), 'a User').toBeNull()
+
+    // And turning it off again takes the figure away on the next read, without anybody signing out: the setting is read
+    // when the question is asked, not when the session starts.
+    await signInAs(bridge, 'admin')
+    await bridge.updateTeamSettings({ supervisorSeesCost: false })
+    expect(await costSeenBy(bridge, 'sade')).toBeNull()
+  })
+})

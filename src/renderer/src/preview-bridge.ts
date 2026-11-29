@@ -20,7 +20,7 @@ import type { PrintLogEntry } from '../../services/print-gate-service'
 import { drawerAdjustmentSigned, expectedDrawerCash } from '../../services/cash-drawer'
 import { actorDiscountBasisPoints, maximumDiscountFor, resolveDiscountCap, shopDiscountLimit } from '../../services/discount-cap'
 import type { DiscountCap } from '../../services/discount-cap'
-import { can, resolveRole, type Capability } from '../../../packages/core/src/index'
+import { can, maySeeCost, resolveRole, type Capability } from '../../../packages/core/src/index'
 import { createPreviewAudit } from './preview-audit'
 import { createAuditCsv } from '../../services/audit-export'
 import type {
@@ -422,8 +422,20 @@ export function createPreviewBridge(): InfoflexBridge {
     return product
   }
 
+  /**
+   * Whether this person may be sent a cost, by the same rule the services use.
+   *
+   * The preview has no database, so it reads the shop's own setting from the state its team screen writes and asks
+   * `maySeeCost` — the function in the package that owns the capabilities, which is why the rule could be shared with a
+   * stand-in at all. This used to be `user.role === 'ADMIN'`, which answered the Admin half and ignored the setting
+   * entirely, so ticking "Supervisor can see cost" in the demo did what it did in the shipped app: nothing.
+   */
+  function previewMaySeeCost(user: PublicUser): boolean {
+    return maySeeCost(resolveRole(user.role), previewTeamSettings.supervisorSeesCost)
+  }
+
   function inventoryProductView(user: PublicUser, product: ProductRecord): ProductRecord {
-    return { ...structuredClone(product), costMinor: user.role === 'ADMIN' ? product.costMinor : null }
+    return { ...structuredClone(product), costMinor: previewMaySeeCost(user) ? product.costMinor : null }
   }
 
   function savePreviewProduct(draft: ProductDraft, user: PublicUser): ProductRecord {
@@ -597,10 +609,13 @@ export function createPreviewBridge(): InfoflexBridge {
   }
 
   function previewExportRows(user: PublicUser): string[][] {
-    const admin = user.role === 'ADMIN'
+    // The same rule as the column it decides. Nobody but the Admin can reach this call — the host gates the export on
+    // the products page and the preview does too — so today it always answers true here; it is written as the rule
+    // rather than as a constant so that the day an export is offered to a Supervisor, the column follows the setting.
+    const includeCost = previewMaySeeCost(user)
     const headers = [
       'sku', 'name', 'brand', 'description', 'barcode', 'additional_barcodes', 'category', 'sub_category',
-      'department', 'shelf_location', 'unit', 'pack_size_units', ...(admin ? ['cost'] : []),
+      'department', 'shelf_location', 'unit', 'pack_size_units', ...(includeCost ? ['cost'] : []),
       'retail_price', 'wholesale_price', 'wholesale_minimum_quantity', 'reorder_level',
       ...(edition !== 'SUPERMARKET' ? ['generic_name', 'prescription_required'] : []),
       ...(edition !== 'PHARMACY' ? ['weighed_item', 'plu_code', 'price_per_kg', 'expiry_tracking'] : []),
@@ -613,7 +628,7 @@ export function createPreviewBridge(): InfoflexBridge {
         product.additionalBarcodes.join('|'), product.category, product.subCategory, product.department,
         product.shelfLocation, product.unit, String(product.packSizeUnits),
       ]
-      if (admin) fields.push(formatMoney(product.costMinor ?? 0n, settings.currency, settings.display))
+      if (includeCost) fields.push(formatMoney(product.costMinor ?? 0n, settings.currency, settings.display))
       fields.push(formatMoney(product.retailPriceMinor, settings.currency, settings.display),
         formatMoney(product.wholesalePriceMinor, settings.currency, settings.display),
         formatPreviewQuantity(product.wholesaleMinimumQuantityMilli), formatPreviewQuantity(product.reorderLevelMilli))
@@ -958,7 +973,12 @@ export function createPreviewBridge(): InfoflexBridge {
       return publicAccount(account.user)
     },
     async getInventoryOverview(search = '') {
-      const user = requireInventoryPage('products')
+      // The **stock** page, matching the host (`desktop-host-controller.ts:413`, which says why in a comment of its
+      // own). `products` means "may edit products", and gating this call on it withheld the stock screen's only data
+      // call from an Account, a User and a Supervisor — the three roles the policy offers that page to, and two of
+      // which the brief describes in terms of what stock they may see. Cost is still withheld per role, by
+      // `inventoryProductView` below, which is the difference between reading stock and reading what it cost.
+      const user = requireInventoryPage('stock')
       const query = search.trim().toLowerCase()
       const products = inventoryProducts.filter((product) => !query || [product.name, product.sku, product.brand, product.barcode, ...product.additionalBarcodes]
         .some((value) => value.toLowerCase().includes(query)))

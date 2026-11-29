@@ -347,3 +347,52 @@ describe('AccountingReportService', () => {
     }
   })
 })
+
+/**
+ * The same setting, asked of the day report.
+ *
+ * Cost of goods sold and gross profit are the "margin" half of what the toggle on the seats screen promises. A
+ * Supervisor cannot reach a report at all — `view_reports` is held by the Admin and by an Account, and the brief gives
+ * a Supervisor audit reports and stock, not the day's accounts — so the setting cannot widen one, and these tests pin
+ * that rather than pretending otherwise. What they do prove is that the rule this service now reads is the same rule the
+ * inventory service reads, and that a setting about Supervisors does not become a setting about everybody.
+ */
+describe('the Supervisor cost setting and the day report', () => {
+  it('widens nothing in a report, and leaves the Admin’s figures alone', () => {
+    const seeded = seedReportTransactions('NGN')
+    const { harness, scale, adminActor } = seeded
+    try {
+      harness.database.prepare('UPDATE settings SET supervisor_sees_cost = 1 WHERE id = 1').run()
+      const insert = harness.database.prepare(
+        'INSERT INTO users (id, username, password_hash, role, full_name) VALUES (?, ?, ?, ?, ?)',
+      )
+      insert.run('report-account', 'reportaccount', 'test-hash', 'ACCOUNT', 'Bisi Adeyemi')
+      insert.run('report-supervisor', 'reportsupervisor', 'test-hash', 'SUPERVISOR', 'Sade Balogun')
+      const dayInput = { period: 'DAY' as const, date: '2026-11-17' }
+
+      // An Account reads the day's report and is told "no cost" outright by the brief, so the toggle changes nothing
+      // for them: no cost of sales, no margin, and none of the Admin's blocks.
+      const accountDay = harness.reports.getDashboard(dayInput, {
+        id: 'report-account', username: 'reportaccount', role: 'ACCOUNT', fullName: 'Bisi Adeyemi',
+      }, 'BOTH')
+      expect(accountDay.summary.cogsMinor).toBeNull()
+      expect(accountDay.summary.grossProfitMinor).toBeNull()
+      expect(accountDay.adminReports).toBeNull()
+      expect(accountDay.daily[0]?.grossProfitMinor).toBeNull()
+
+      // A Supervisor is refused the report itself, which is the reason the valuation and the pharmacy expiry lots —
+      // both of which carry unit costs — stay behind the Admin block rather than moving to the cost rule. Opening that
+      // block to anybody who may see a cost would hand over the audit log, the stocktakes and the top sellers with it.
+      expect(() => harness.reports.getDashboard(dayInput, {
+        id: 'report-supervisor', username: 'reportsupervisor', role: 'SUPERVISOR', fullName: 'Sade Balogun',
+      }, 'BOTH')).toThrow(/permission to view reports/u)
+
+      // And the Admin's own figures are the seeded ones, unchanged by a setting that is not about them.
+      const adminDay = harness.reports.getDashboard(dayInput, adminActor, 'BOTH')
+      expect(adminDay.summary.cogsMinor).toBe(60n * scale)
+      expect(adminDay.summary.grossProfitMinor).toBe(44n * scale)
+    } finally {
+      seeded.harness.close()
+    }
+  })
+})

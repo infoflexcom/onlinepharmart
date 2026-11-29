@@ -5,6 +5,7 @@ import { formatMoney, roundHalfUp } from '../currency/money'
 import { parseMoneyExact } from '../currency/parse'
 import type { Edition } from '../editions'
 import type { ShopRepository } from './contracts/shop-repository'
+import { actorMaySeeCost } from './cost-visibility'
 import { IdempotencyGuard } from './idempotency'
 import type {
   InventoryActor,
@@ -387,7 +388,7 @@ export class ProductInventoryService {
   exportProductsCsv(actor: InventoryActor, edition: Edition): string {
     const settings = this.shop.readSettings()
     const products = this.listProducts(actor, edition)
-    const rows = buildProductExportRows(products, actor, edition, settings)
+    const rows = buildProductExportRows(products, actorMaySeeCost(this.database, actor), edition, settings)
     return `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`
   }
 
@@ -398,7 +399,7 @@ export class ProductInventoryService {
     workbook.creator = 'Infoflex'
     workbook.created = new Date(this.now())
     const worksheet = workbook.addWorksheet('Products')
-    worksheet.addRows(buildProductExportRows(products, actor, edition, settings))
+    worksheet.addRows(buildProductExportRows(products, actorMaySeeCost(this.database, actor), edition, settings))
     worksheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }
     worksheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F3F73' } }
     worksheet.views = [{ state: 'frozen', ySplit: 1 }]
@@ -589,6 +590,16 @@ export class ProductInventoryService {
   }
 
   private getPurchaseOrder(purchaseId: string, actor: InventoryActor, edition: Edition): PurchaseOrderRecord {
+    // One decision for the whole document: its total, and every line's unit cost and line total, are the same figure
+    // seen three ways, and a role that may not see one of them may not see the others.
+    //
+    // Every caller of this method is behind `assertAdmin` today, so the answer here is always yes and the three lines
+    // below behave exactly as they did when they spelled `actor.role === 'ADMIN'` themselves. They read the shared rule
+    // anyway, for two reasons: a reader of this file should not have to work out which `role === 'ADMIN'` was about
+    // cost and which was about authority, and if a purchase order is ever shown to a role that may not see cost — an
+    // Account in a supermarket edition is the obvious candidate — the figures are already withheld by the rule rather
+    // than by whatever somebody remembers to add at that moment.
+    const seesCost = actorMaySeeCost(this.database, actor)
     requireSupermarketEdition(edition)
     validateActor(actor)
     const purchase = this.database.prepare(`
@@ -623,7 +634,7 @@ export class ProductInventoryService {
       status: purchase.status,
       rowVersion: purchase.row_version,
       currencyCode: purchase.currency_code,
-      totalMinor: actor.role === 'ADMIN' ? BigInt(purchase.total_text) : null,
+      totalMinor: seesCost ? BigInt(purchase.total_text) : null,
       createdAt: purchase.created_at,
       receivedAt: purchase.received_at,
       items: items.map((item) => ({
@@ -632,8 +643,8 @@ export class ProductInventoryService {
         sku: item.sku,
         productName: item.name || item.description_snapshot,
         quantityMilli: BigInt(item.quantity_text),
-        unitCostMinor: actor.role === 'ADMIN' ? BigInt(item.unit_cost_text) : null,
-        lineTotalMinor: actor.role === 'ADMIN' ? BigInt(item.line_total_text) : null,
+        unitCostMinor: seesCost ? BigInt(item.unit_cost_text) : null,
+        lineTotalMinor: seesCost ? BigInt(item.line_total_text) : null,
         receivedQuantityMilli: BigInt(item.received_text),
         unit: item.unit,
         packSizeUnits: item.pack_size_units,
@@ -1093,7 +1104,11 @@ export class ProductInventoryService {
       shelfLocation: supportsSupermarket(edition) ? row.shelf_location : '',
       unit: row.unit,
       packSizeUnits: row.pack_size_units,
-      costMinor: actor.role === 'ADMIN' ? BigInt(row.cost_text) : null,
+      // The one place a product's cost is decided, on the way out of the database: every read, list and search maps
+      // through here, so the screen cannot be sent a figure this withheld, and a role that may see it is not sent a
+      // null it would have to explain. `maySeeCost` is the brief's rule — the Admin always, a Supervisor only when the
+      // shop setting says so, and nobody else.
+      costMinor: actorMaySeeCost(this.database, actor) ? BigInt(row.cost_text) : null,
       retailPriceMinor: BigInt(row.sale_price_text),
       wholesalePriceMinor: BigInt(row.wholesale_price_text),
       wholesaleMinimumQuantityMilli: BigInt(row.wholesale_min_text),
@@ -1520,13 +1535,17 @@ function csvCell(value: string): string {
   return `"${safe.replace(/"/gu, '""')}"`
 }
 
+/**
+ * The export's rows. Whether the cost column exists is handed in rather than decided here, by the same rule that
+ * decided `costMinor` on the way out of the database — a column the header promises and every row leaves at zero would
+ * be a cost the actor was not entitled to, printed as though it were a real one.
+ */
 function buildProductExportRows(
   products: ProductRecord[],
-  actor: InventoryActor,
+  includeCost: boolean,
   edition: Edition,
   settings: ReturnType<ShopRepository['readSettings']>,
 ): string[][] {
-  const includeCost = actor.role === 'ADMIN'
   const headers = [
     'sku', 'name', 'brand', 'description', 'barcode', 'additional_barcodes', 'category', 'sub_category',
     'department', 'shelf_location', 'unit', 'pack_size_units',
