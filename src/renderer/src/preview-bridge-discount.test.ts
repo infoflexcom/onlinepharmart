@@ -44,7 +44,8 @@ function productDraft(): ProductDraft {
 }
 
 /**
- * A preview shop, set up and signed in as a cashier.
+ * A preview shop, set up and signed in as the cashier who takes the money — an ACCOUNT, because a USER may build an
+ * order and may not complete one.
  *
  * `shopLimit` of `null` leaves Settings alone, which is the state a shop is in before anybody configures a ceiling —
  * the state that must mean "no shop ceiling" rather than "no discounts".
@@ -74,8 +75,16 @@ async function previewShop(shopLimit: number | null, cashierBasisPoints: number)
     batchNumber: 'B-1',
     expiryDate: new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10),
   })
+  /**
+   * An ACCOUNT, not a USER, and it matters: completing a sale takes money, which `ipc:pos:complete-sale` gates on
+   * `take_payment` — "Finalising takes money, which a USER may not do. This is the phase's sharpest rule." This fixture
+   * said `role: 'USER'` for a person it then called Bola Cashier and let finish a sale, which only worked because the
+   * preview was missing that gate; the ceiling test below was measuring a path no shop can reach. The discount
+   * arithmetic is unchanged by the role, because the ceiling comes from `maxDiscountBasisPoints` here and not from
+   * `defaultPermissions`, and an ACCOUNT is not the Admin whose row is overridden.
+   */
   await bridge.createUser({
-    fullName: 'Bola Cashier', username: 'bola', password: PASSWORD, confirmPassword: PASSWORD, role: 'USER',
+    fullName: 'Bola Cashier', username: 'bola', password: PASSWORD, confirmPassword: PASSWORD, role: 'ACCOUNT',
     permissions: { allowWholesale: false, maxDiscountBasisPoints: cashierBasisPoints, allowCreditSales: false, returnLimitMinor: 0n },
   })
   if (shopLimit !== null) {
@@ -161,6 +170,47 @@ describe('the discount ceiling in the browser preview', () => {
     expect(split.manualDiscountMinor).toBe(2_000n)
   })
 
+  /**
+   * The answer, and the two calls that enforce it.
+   *
+   * `canMakeWholesaleSale` is what unlocks the till's Wholesale button, but the sale is refused or allowed by
+   * `quotePosSale` and `completePosSale`, and all three used to spell the rule out separately. A copy that dropped the
+   * Admin's override would leave the button unlocked and refuse the sale behind it — the worst of both, because the
+   * screen would be telling the truth about a permission the product then declined to honour.
+   */
+  it('enforces the wholesale rule at the sale, not only in the answer it gives', async () => {
+    const bridge = createPreviewBridge()
+    await bridge.completeFirstRun({
+      admin: { fullName: 'Ada Admin', username: 'admin', password: PASSWORD, confirmPassword: PASSWORD },
+      profile: { name: 'Harbor Health', address: '12 Dock Road, Lagos', phone: '+234 1 555 0100' },
+      currency: CURRENCY, display: DISPLAY, currencyConfirmed: true,
+    })
+    await bridge.login({ username: 'admin', password: PASSWORD })
+    const product = await bridge.saveProduct(productDraft())
+    // Completion checks stock before anything else, and a wholesale line has to meet the draft's five-unit minimum.
+    await bridge.adjustStock({
+      productId: product.id, expectedProductVersion: product.rowVersion, expectedStockVersion: product.stockVersion,
+      direction: 'increase', quantity: '10', reason: 'Opening stock', batchNumber: 'B-1',
+      expiryDate: new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10),
+    })
+    await bridge.createUser({
+      fullName: 'Ada Two', username: 'ada2', password: PASSWORD, confirmPassword: PASSWORD, role: 'ADMIN',
+      permissions: { allowWholesale: false, maxDiscountBasisPoints: 0, allowCreditSales: false, returnLimitMinor: 0n },
+    })
+    await bridge.login({ username: 'ada2', password: PASSWORD })
+
+    expect(await bridge.canMakeWholesaleSale(), 'the button an Admin sees').toBe(true)
+    const quoted = await bridge.quotePosSale({
+      saleType: 'WHOLESALE', items: [{ productId: product.id, quantity: '5' }], customerId: null,
+    })
+    expect(quoted.items[0]!.unitPriceMinor, 'the wholesale price, not the retail one').toBe(18_000n)
+    const sold = await bridge.completePosSale({
+      idempotencyKey: 'wholesale-admin-row-off', saleType: 'WHOLESALE',
+      items: [{ productId: product.id, quantity: '5' }], payments: [{ method: 'CASH', amount: '900' }], customerId: null,
+    })
+    expect(sold.receipt.totalMinor, 'five units at 180.00').toBe(90_000n)
+  })
+
   it('gives an Admin the whole price whatever their own permission row says', async () => {
     const bridge = createPreviewBridge()
     await bridge.completeFirstRun({
@@ -184,6 +234,10 @@ describe('the discount ceiling in the browser preview', () => {
     await bridge.login({ username: 'ada2', password: PASSWORD })
     const adminQuote = await bridge.quotePosSale(quote(product.id, [{ quantity: '1', manualDiscount: '100' }]))
     expect(adminQuote.manualDiscountMinor, 'an Admin may discount the whole price').toBe(10_000n)
+    // The same person, the other permission the row cannot take away. `ada2` was created with `allowWholesale: false`
+    // above, so this is the case that distinguishes the rule from the row it reads — and it pins the preview to the
+    // shared helper rather than to a fourth copy of the expression, which is what this file's subject used to be.
+    expect(await bridge.canMakeWholesaleSale(), 'an Admin sells wholesale whatever the row says').toBe(true)
 
     await bridge.login({ username: 'bola', password: PASSWORD })
     await expect(bridge.quotePosSale(quote(product.id, [{ quantity: '1', manualDiscount: '1' }]))).rejects.toThrow(REFUSAL)

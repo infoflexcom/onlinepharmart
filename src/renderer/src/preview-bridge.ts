@@ -2,7 +2,7 @@ import { compare as bcryptCompare, hash as bcryptHash } from 'bcryptjs'
 import type { InfoflexBridge } from '@shared/bridge'
 import type { AppPage, AssignableRole, CreateUserInput, PublicUser, UpdateUserInput } from '@shared/auth/types'
 import { isAssignableRole } from '@shared/auth/types'
-import { defaultPermissions, canAccessPageForRole } from '@shared/auth/policy'
+import { defaultPermissions, canAccessPageForRole, maySellWholesale } from '@shared/auth/policy'
 import { DEFAULT_CURRENCY_CODE, getCurrency, createCustomCurrency } from '@shared/currency/catalog'
 import { defaultDisplayOptions, formatMoney, roundHalfUp } from '@shared/currency/money'
 import { parseMoneyExact } from '@shared/currency'
@@ -20,7 +20,7 @@ import type { PrintLogEntry } from '../../services/print-gate-service'
 import { drawerAdjustmentSigned, expectedDrawerCash } from '../../services/cash-drawer'
 import { actorDiscountBasisPoints, maximumDiscountFor, resolveDiscountCap, shopDiscountLimit } from '../../services/discount-cap'
 import type { DiscountCap } from '../../services/discount-cap'
-import { maySeeCost, resolveRole, roleMay, type Capability } from '../../../packages/core/src/index'
+import { authorize, ipcKey, maySeeCost, resolveRole, roleMay, type Capability } from '../../../packages/core/src/index'
 import { createPreviewAudit } from './preview-audit'
 import { createAuditCsv } from '../../services/audit-export'
 import type {
@@ -663,6 +663,32 @@ export function createPreviewBridge(): InfoflexBridge {
     return user
   }
 
+  /**
+   * The channel's own row in the policy table, asked the way the licensed host asks it.
+   *
+   * `src/main/ipc.ts` wraps every handler in `authorize(ipcKey(channel), resolveRole(role), signedIn)` before the
+   * controller method runs, so the host's gate is that row *and* whatever the method checks — and the row is the half a
+   * reader of the controller never sees. Comparing the two files by hand found eight methods where the demo had the
+   * controller's half or nothing at all: a USER could complete a sale, which `ipc:pos:complete-sale` gates on
+   * `take_payment` with the note "Finalising takes money, which a USER may not do. This is the phase's sharpest rule";
+   * an ACCOUNT could read the stocktake variance report, whose row says it "exposes cost and shrinkage"; an ACCOUNT and
+   * a USER could read the approval queue; and a licence check-in answered with nobody signed in at all.
+   *
+   * Asking the table rather than restating it is the only version of this fix that holds: a row added on the host now
+   * applies to the demo without anybody remembering to mirror it, and `preview-channel-agreement.test.ts` fails if the
+   * two ever answer one channel differently.
+   *
+   * The refusal is the host's flat sentence for every channel, for the reason `ipc.ts` gives: a caller must not be able
+   * to learn which role it would have to become to reach a particular channel.
+   */
+  function requireChannel(channel: string): PublicUser {
+    const user = getActiveUser()
+    if (!authorize(ipcKey(channel), resolveRole(user.role), true).allowed) {
+      throw new Error('This action is restricted to the Admin.')
+    }
+    return user
+  }
+
   function requireReturnPage(): PublicUser {
     const user = getActiveUser()
     if (!canAccessPageForRole(user, 'returns', edition)) throw new Error('You do not have permission to open the Returns page.')
@@ -701,7 +727,12 @@ export function createPreviewBridge(): InfoflexBridge {
     async activateOnline() { throw new Error('Online activation is available in the Electron desktop host, not this browser preview.') },
     async importLicenseFile() { throw new Error('License file import is available in the Electron desktop host.') },
     async activateOnsite() { throw new Error('On-site activation is available in the Electron desktop host.') },
-    async checkInLicense() { return { checkedAt: new Date().toISOString(), updated: false, status: 'active', message: 'Browser preview does not contact the license service.' } },
+    async checkInLicense() {
+      // The host's `checkInLicense` takes no senderId at all: its only gate is the channel row. A stub is still an
+      // answer, and this one was answering with nobody signed in.
+      requireChannel('license:check-in-now')
+      return { checkedAt: new Date().toISOString(), updated: false, status: 'active', message: 'Browser preview does not contact the license service.' }
+    },
     async getShopSettings() {
       // The host's `getShopSettings` begins with `requireSignedIn`. The shop's own details — its name, its currency, and
       // the supervisor setting that decides what a Supervisor is shown — are not anonymous information.
@@ -779,8 +810,8 @@ export function createPreviewBridge(): InfoflexBridge {
       return { page }
     },
     async canMakeWholesaleSale() {
-      const user = getActiveUser()
-      return user.role === 'ADMIN' || user.permissions.allowWholesale
+      const user = requireChannel('pos:can-make-wholesale-sale')
+      return maySellWholesale(user)
     },
     async assertMobileFeature() { if (requireAdmin() && !previewLicense.features.mobileLan && !previewLicense.features.mobileInternet) throw new Error('Mobile access is not included in this preview license.') },
     async assertAdminPhoneCapacity() { requireAdmin() },
@@ -838,15 +869,15 @@ export function createPreviewBridge(): InfoflexBridge {
      * a list of the money somebody has asked to spend, and it answered here with no user signed in at all.
      */
     async listPendingApprovals(): Promise<ApprovalRequestView[]> {
-      getActiveUser()
+      requireChannel('approvals:list-pending')
       return previewApprovals.filter((request) => request.status === 'PENDING')
     },
     async listRecentApprovals(): Promise<ApprovalRequestView[]> {
-      getActiveUser()
+      requireChannel('approvals:list-recent')
       return previewApprovals.filter((request) => request.status !== 'PENDING')
     },
     async pendingApprovalCount(): Promise<number> {
-      getActiveUser()
+      requireChannel('approvals:pending-count')
       return previewApprovals.filter((request) => request.status === 'PENDING').length
     },
     async resolveApproval(requestId: string, decision: 'APPROVE' | 'REJECT'): Promise<ApprovalRequestView> {
@@ -1131,6 +1162,9 @@ export function createPreviewBridge(): InfoflexBridge {
       return { product: inventoryProductView(user, product), reference, quantityDeltaMilli: variance, varianceMilli: variance } satisfies StockMutationResult
     },
     async getStocktakeVarianceReport() {
+      // The stock page is `view_stock`, which a USER and a SUPERVISOR hold; the variance report carries cost and
+      // shrinkage, which is why its channel row is the Admin's alone.
+      requireChannel('inventory:stocktake-report')
       requireInventoryPage('stock')
       return structuredClone(stocktakeReport)
     },
@@ -1156,6 +1190,7 @@ export function createPreviewBridge(): InfoflexBridge {
         .map(({ productId: _productId, ...batch }) => structuredClone(batch))
     },
     async consumeStockFEFO(input: ConsumeStockInput) {
+      requireChannel('inventory:consume-fefo')
       const user = requireInventoryPage('pos')
       const product = findPreviewProduct(input.productId)
       if (product.rowVersion !== input.expectedProductVersion || product.stockVersion !== input.expectedStockVersion) throw new Error('This item’s stock changed. Reload before completing the sale.')
@@ -1214,7 +1249,7 @@ export function createPreviewBridge(): InfoflexBridge {
     },
     async quotePosSale(input: PosQuoteInput) {
       const user = requireInventoryPage('pos')
-      if (input.saleType === 'WHOLESALE' && user.role !== 'ADMIN' && !user.permissions.allowWholesale) throw new Error('Your account does not have permission to make wholesale sales.')
+      if (input.saleType === 'WHOLESALE' && !maySellWholesale(user)) throw new Error('Your account does not have permission to make wholesale sales.')
       const lines = input.items.map((item) => {
         const product = findPreviewProduct(item.productId)
         const quantityMilli = parsePreviewQuantity(item.quantity)
@@ -1246,13 +1281,17 @@ export function createPreviewBridge(): InfoflexBridge {
       } satisfies PosQuoteRecord
     },
     async completePosSale(input: CompletePosSaleInput) {
+      // The channel row first, then the page, in the host's order: `ipc.ts` authorizes before the controller's
+      // `requirePosAccess` runs. The row is `take_payment`, which is what makes this more than the page gate — a USER
+      // may open the till and build an order, and may not take money.
+      requireChannel('pos:complete-sale')
       const user = requireInventoryPage('pos')
       const existingId = previewIdempotency.get(input.idempotencyKey)
       if (existingId) {
         const previous = previewReceipts.get(existingId)
         if (previous) return { receipt: structuredClone(previous), idempotentReplay: true }
       }
-      if (input.saleType === 'WHOLESALE' && user.role !== 'ADMIN' && !user.permissions.allowWholesale) throw new Error('Your account does not have permission to make wholesale sales.')
+      if (input.saleType === 'WHOLESALE' && !maySellWholesale(user)) throw new Error('Your account does not have permission to make wholesale sales.')
       const customer = input.customerId ? previewCustomers.find((candidate) => candidate.id === input.customerId) : undefined
       if (input.customerId && !customer) throw new Error('The selected customer is unavailable.')
       const lines = input.items.map((item) => {

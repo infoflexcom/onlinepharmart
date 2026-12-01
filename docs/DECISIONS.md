@@ -2111,3 +2111,77 @@ with two: the host's stock gates had no test at any level, which is why three ha
 page gate a USER passes and nothing noticed. Each of those files asserts the positive case as well as the refusal — an
 Account reaching the shift that does not exist, an Admin stopped by the product rather than the role — because a gate
 that refuses everybody looks correct from the refused side.
+
+## The demo asked half the question, and one rule was written down five times
+
+The licensed host's gate is not the check inside the controller method. `src/main/ipc.ts` wraps every
+handler in `authorize(ipcKey(channel), resolveRole(role), signedIn)` before the method runs, so the
+answer is that row *and* whatever the method checks *and*, behind both, whatever the service checks.
+Two rounds of comparing the browser preview against the host read the controller and the preview,
+which is the middle of three layers, and found one disagreement each time. Reading the row as well
+found eight at once.
+
+The worst was the till. `ipc:pos:complete-sale` is gated on `take_payment` and its row carries the
+note "Finalising takes money, which a USER may not do. This is the phase's sharpest rule." The demo
+gated the same call on the `pos` *page*, which is `build_order`, and a USER holds that — so in the
+preview a picker could ring up a sale and take the money, the one thing the phase exists to prevent.
+An ACCOUNT could read the stocktake variance report, whose row says it "exposes cost and shrinkage",
+two rounds after cost visibility became a rule with an owner. An ACCOUNT and a USER could read the
+approval queue, which is a list of the money somebody has asked to spend. And a licence check-in
+answered with nobody signed in at all, because the host's `checkInLicense` takes no `senderId` — its
+only gate is the row, and the demo had no row to copy.
+
+The fix is not eight more hand-written checks. `requireChannel(channel)` asks the table the host
+asks, with the call the host makes, so a row added on the host now applies to the demo without
+anybody remembering to mirror it. The refusal is the host's flat sentence for every channel, for the
+reason `ipc.ts` gives: a caller must not be able to learn which role it would take to reach a
+particular channel.
+
+`src/renderer/src/preview-channel-agreement.test.ts` is the comparison as a test, and it parses
+neither file. It asks `authorize(ipcKey(channel), resolveRole(role), true)` — the host's own question
+— then signs into the demo as that role, calls the method, and compares. Both directions: a demo that
+offers an act the shop would be refused is the dangerous one, and a demo that refuses an act the shop
+allows is the safe direction but still a lie about the product, so both fail. Twelve channels and
+four roles, eight of them the defects and four of them gates earlier rounds put right, so that a
+regression is caught and not only a first fix.
+
+What that test cannot see is worth stating, because it is the reason it covers channels and not the
+product: the host's third layer. `ipc:users:list` permits an Admin and a Supervisor, and its note
+says "An audit-only supervisor may see who exists" — but `UserService.listUsers` calls
+`requireActiveAdmin`, so the effective answer is Admin-only and the demo's `requireAdmin()` is right.
+Where the host's own layers disagree, the test follows the channel, and the row's promise to a
+Supervisor is a discrepancy in the host rather than in the demo. It is left alone and left visible:
+deciding whether a Supervisor should see who exists is a product decision, and the safest reading of
+two disagreeing layers is the stricter one.
+
+One test was measuring a path no shop can reach. `preview-bridge-discount.test.ts` set up "Bola
+Cashier" with `role: 'USER'` and then completed a sale as her, which only worked because the preview
+was missing the gate above — so the discount ceiling was being proved against a sale the product
+refuses before it ever looks at a discount. Bola is an ACCOUNT now. The arithmetic did not move: the
+ceiling comes from the `maxDiscountBasisPoints` row the fixture sets explicitly, and an ACCOUNT is
+not the Admin whose row is overridden. A fixture that names a person "Cashier" and gives them the
+role that may not take money is the kind of thing that survives review because the tests are green.
+
+The wholesale question was written down five times: `UserService.canMakeWholesaleSale`, which is what
+a real till obeys; `canWholesale` in `PosWorkspace.tsx`, which is what greys the button out; and three
+places in the preview — the question it answers and the two sales calls that enforce it. All five said
+`user.role === 'ADMIN' || user.permissions.allowWholesale`. They agreed, which is the only reason it
+lasted, and the shape of the disagreement it was heading for is worth naming: the copies that
+*enforce* the rule run in a different process from the copy that *answers* it, so changing one would
+have looked like a bug in the other. `maySellWholesale` in `src/shared/auth/policy.ts` is the rule now,
+beside `defaultPermissions`, which is where the rest of the role policy lives.
+
+It is not a capability and does not become one. The table has no "may sell wholesale" because the
+brief makes it a per-person switch the Admin sets, and the Admin's own row cannot limit the Admin —
+the row is the Admin's decision about somebody else, which is the same reason `actorDiscountBasisPoints`
+gives the Admin the whole price. What the helper does add is a refusal for a role nobody recognises.
+All five spellings answered that case from the row: `'OWNER' === 'ADMIN'` is false, so
+`|| allowWholesale` decided it, and a row saying yes meant yes. Nothing can store such a role today,
+and `roles.ts` says why that is not the end of the question.
+
+Two gaps closed while pinning it. The till's two wholesale tests both mounted an ACCOUNT — the role
+the switch is for — and between them they left the distinguishing case unpinned: a screen that read
+the row and ignored the role would have passed both, and would have locked the one person who can
+grant the permission out of using it. And `preview-bridge-discount.test.ts` already created an ADMIN
+with `allowWholesale: false` for an unrelated assertion, so the preview's answer is now pinned there
+for the cost of one line.

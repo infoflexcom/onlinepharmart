@@ -1093,3 +1093,26 @@ licensed host gates the same channels. It used to be gated on nothing but a sess
 | A Supervisor is refused too | Signed in as a SUPERVISOR, the acts are refused with the page sentence, since a Supervisor holds no report rights | ☐ pass ☐ fail |
 | The day close, two layers | A USER closing the day hears about the page; an ACCOUNT hears "This action is restricted to the Admin." | ☐ pass ☐ fail |
 | Nothing answers signed out | With no session, the approval queue and the shop settings answer "Your session has expired. Sign in again." rather than returning data | ☐ pass ☐ fail |
+
+### The demo at a real till
+
+The browser preview asks the same policy table the licensed host asks. These check it on a machine,
+where the till, the printer and the sign-in scoping are real rather than in memory.
+
+| Check | Expected in the browser preview | Status |
+| --- | --- | --- |
+| A picker cannot take money | Signed in as a USER, ringing up a basket and checking out is refused with "This action is restricted to the Admin." — the same flat sentence every channel gives, so nobody can learn which role a channel wants | ☐ pass ☐ fail |
+| A picker can still build an order | The same USER may quote a basket and generate an unpaid order, which is what `build_order` is for | ☐ pass ☐ fail |
+| An Account can take money | Signed in as an ACCOUNT, the same basket completes and prints | ☐ pass ☐ fail |
+| The variance report is the Admin's | Signed in as an ACCOUNT or a SUPERVISOR, the stocktake variance report is refused; as the Admin it lists cost and shrinkage | ☐ pass ☐ fail |
+| The approval queue is the reviewers' | Signed in as an ACCOUNT or a USER, the approvals screen is refused; as the Admin or a Supervisor it lists what is waiting | ☐ pass ☐ fail |
+| Nothing answers signed out | With the session expired, the approval queue and the shop settings say the session ended rather than returning data | ☐ pass ☐ fail |
+
+### Wholesale, for the one person the switch is not about
+
+| Check | Expected on the machine | Status |
+| --- | --- | --- |
+| The Admin's own row does not lock the Admin out | With the Admin's own **Allow wholesale prices** switched off, the till's Wholesale button is unlocked and a wholesale sale completes | ☐ pass ☐ fail |
+| A cashier's row does | With an ACCOUNT's switch off, the button reads LOCKED, says "Wholesale permission is disabled for this cashier.", and a wholesale sale is refused by the host rather than only by the button | ☐ pass ☐ fail |
+| The button and the refusal agree | For every role and both switch positions, what the till shows and what completing the sale does are the same answer — they are one rule now, in `src/shared/auth/policy.ts` | ☐ pass ☐ fail |
+| The demo agrees with the machine | The same two rows hold in the browser preview, which reads the same helper | ☐ pass ☐ fail |

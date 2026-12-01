@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canAccessPageForRole, pagesForRole, PAGE_CAPABILITY } from './policy'
+import { canAccessPageForRole, pagesForRole, maySellWholesale, PAGE_CAPABILITY } from './policy'
 import { rolesWith } from '../../../packages/core/src/capabilities'
 import { STORED_ROLES, resolveRole } from '../../../packages/core/src/roles'
 import type { PublicUser, UserRole } from './types'
@@ -201,5 +201,48 @@ describe('who the gate refuses, whatever their role', () => {
     expect(pagesForRole('SUPERVISOR', 'PHARMACY')).toEqual(['audit', 'batches', 'dashboard', 'stock'])
     expect(pagesForRole('ACCOUNT', 'PHARMACY')).toContain('returns')
     expect(pagesForRole('USER', 'PHARMACY'), 'a User gets no returns page').not.toContain('returns')
+  })
+})
+
+describe('who may sell at wholesale prices', () => {
+  /**
+   * One rule, and it was written out five times: `UserService.canMakeWholesaleSale`, the till's own `canWholesale` in
+   * `PosWorkspace.tsx`, and three places in the browser preview — the question it answers, and the two sales calls that
+   * enforce it. All five said `user.role === 'ADMIN' || user.permissions.allowWholesale`, so all five agreed, which is
+   * the only reason it survived: five copies of a rule is five chances to change four of them, and the copies that
+   * enforce it are in a different process from the copy that answers it.
+   *
+   * The rule is not a capability. There is no "may sell wholesale" in the table, because the brief makes it a per-person
+   * switch the Admin sets — and the Admin's own row cannot limit the Admin, for the reason `actorDiscountBasisPoints`
+   * gives: the row is the Admin's decision about somebody else.
+   */
+  const ROW = { allowWholesale: false, maxDiscountBasisPoints: 0, allowCreditSales: false, returnLimitMinor: 0n }
+  const withRow = (role: string, allowWholesale: boolean) =>
+    person(role, { permissions: { ...ROW, allowWholesale } }) as PublicUser
+
+  it('lets the Admin sell wholesale whatever their own row says', () => {
+    expect(maySellWholesale(withRow('ADMIN', false)), 'the row is a decision about somebody else').toBe(true)
+    expect(maySellWholesale(withRow('ADMIN', true))).toBe(true)
+  })
+
+  it('answers everybody else from their row', () => {
+    for (const role of ['ACCOUNT', 'USER', 'SUPERVISOR'] as const) {
+      expect(maySellWholesale(withRow(role, true)), `${role} with the switch on`).toBe(true)
+      expect(maySellWholesale(withRow(role, false)), `${role} with the switch off`).toBe(false)
+    }
+  })
+
+  it('resolves the legacy alias before it answers', () => {
+    expect(maySellWholesale(withRow('CASHIER', true)), 'a stored CASHIER is a USER').toBe(true)
+    expect(maySellWholesale(withRow('CASHIER', false))).toBe(false)
+  })
+
+  it('refuses a role nobody recognises, even with the switch on', () => {
+    // All five spellings answered this one from the row: `'OWNER' === 'ADMIN'` is false, so `|| allowWholesale` decided
+    // it, and a row saying yes meant yes. Nothing can store such a role today, and `roles.ts` says why that is not the
+    // end of the question — the column's CHECK was widened once already, by migration 016, and an unrecognised role
+    // must never fall through to an answer that happens to be permissive.
+    expect(maySellWholesale(withRow('OWNER', true))).toBe(false)
+    expect(maySellWholesale(withRow('', true))).toBe(false)
   })
 })

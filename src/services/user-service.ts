@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { hash as bcryptHash } from 'bcryptjs'
 import type { AppPage, CreateUserInput, PublicUser, UpdateUserInput, UserPermissions, UserRole } from '../shared/auth/types'
-import { MAX_SQLITE_MINOR_UNITS } from '../shared/auth/policy'
+import { MAX_SQLITE_MINOR_UNITS, maySellWholesale } from '../shared/auth/policy'
 import type { Edition } from '../editions'
 import type { AuditEvent } from '../shared/shop/types'
 import { normalizeUsername, validatePasswordPair } from './setup-service'
@@ -139,7 +139,9 @@ export class UserService {
 
   canMakeWholesaleSale(user: PublicUser | null): boolean {
     if (!user || !user.isActive || user.isLocked) return false
-    return user.role === 'ADMIN' || user.permissions.allowWholesale
+    // The rule lives in the policy module now, with the till's own copy and the preview's three. This method is the one
+    // the licensed host answers `ipc:pos:can-make-wholesale-sale` from, so it is the copy a shop's real till obeys.
+    return maySellWholesale(user)
   }
 
   private assertAdminNotRemoved(currentRole: UserRole, currentActive: boolean, nextRole: UserRole, nextActive: boolean): void {

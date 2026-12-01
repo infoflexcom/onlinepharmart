@@ -1963,3 +1963,37 @@ directions so wiring one up fails until the entry goes. Twenty-five mutations, t
 audit-export role check no reachable role can fail, and one mutation (re-pointing `reports` at a capability with the
 same two holders) was caught only after the mapping was written out in full, because every assertion in the file had
 been derived from the thing under test.
+
+
+The demo had been compared against the host twice, and both times the comparison read the middle of
+three layers. `src/main/ipc.ts` authorizes every channel against `packages/core/src/policy.ts` before
+the controller method runs, and the service checks again behind that, so a method's real gate is a row
+nobody reading the controller ever sees. Reading the row as well found eight methods where the browser
+preview offered what the product refuses, and the worst was the till: `ipc:pos:complete-sale` is gated
+on `take_payment` — "Finalising takes money, which a USER may not do. This is the phase's sharpest
+rule" — while the demo gated it on the `pos` page, which is `build_order`, so a picker could ring up a
+sale and take the money. An ACCOUNT could read the stocktake variance report, whose row says it
+"exposes cost and shrinkage"; an ACCOUNT and a USER could read the approval queue; and a licence
+check-in answered with nobody signed in, because the host's `checkInLicense` takes no `senderId` and
+its only gate is the row. The preview now asks the table the host asks, through a `requireChannel`
+that makes the same `authorize(ipcKey(channel), ...)` call, so a row added on the host applies to the
+demo without anybody mirroring it. `preview-channel-agreement.test.ts` is that comparison as a
+permanent test: it parses neither file, it asks the table and drives the demo, and it fails in both
+directions — twelve channels against four roles, eight of them these defects and four of them gates
+earlier rounds put right. It cannot see the host's third layer, and says so: `ipc:users:list` permits
+a Supervisor while `UserService.listUsers` calls `requireActiveAdmin`, so the demo's Admin-only answer
+is the correct one and the row's promise is a discrepancy in the host, left visible rather than
+decided here. One test turned out to be measuring a path no shop can reach — the discount-ceiling
+suite set up "Bola Cashier" as a USER and completed a sale as her, which only worked because the gate
+was missing, so the ceiling was being proved against a sale the product refuses first; she is an
+ACCOUNT now and the arithmetic did not move, because the ceiling comes from the permission row. The
+wholesale question was written down five times — the service a real till obeys, the expression that
+greys the button out, and three places in the preview — all five saying
+`user.role === 'ADMIN' || user.permissions.allowWholesale`, and all five agreeing, which is the only
+reason it lasted; the copies that enforce the rule run in a different process from the copy that
+answers it, so a change to one would have looked like a bug in the other. It is `maySellWholesale` in
+`src/shared/auth/policy.ts` now, beside `defaultPermissions`, and it refuses a role nobody recognises
+where all five spellings answered such a role from its permission row. Pinning it found two gaps: the
+till's two wholesale tests both mounted an ACCOUNT and so left the Admin-whose-row-says-no case
+unpinned, and the discount suite already built an ADMIN with the switch off for an unrelated
+assertion, so the preview's answer cost one line to pin.

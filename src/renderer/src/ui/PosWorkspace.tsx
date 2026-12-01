@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { formatMoney } from '@shared/currency/money'
 import { fromMinor, parseMoneyExact } from '@shared/currency'
 import type { AppPage, PublicUser } from '@shared/auth/types'
+import { maySellWholesale } from '@shared/auth/policy'
 import type { InfoflexBridge } from '@shared/bridge'
 import type { BootstrapData } from '@shared/shop/types'
 import type { ProductRecord } from '@shared/inventory/types'
@@ -69,7 +70,9 @@ export function PosWorkspace({ bridge, bootstrap, user, onNavigate }: Props) {
   const supermarket = edition === 'SUPERMARKET' || edition === 'BOTH'
   const pharmacy = edition === 'PHARMACY' || edition === 'BOTH'
   // Wholesale and credit are switches on the Server - each is a flat refusal - so a boolean here mirrors them faithfully.
-  const canWholesale = user.role === 'ADMIN' || user.permissions.allowWholesale
+  // The same rule the host's `canMakeWholesaleSale` answers, so the button a cashier sees and the refusal a sale gets
+  // cannot be two different opinions about wholesale.
+  const canWholesale = maySellWholesale(user)
   const canCredit = user.role === 'ADMIN' || user.permissions.allowCreditSales
 
   /**

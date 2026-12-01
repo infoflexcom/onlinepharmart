@@ -105,6 +105,29 @@ function isEnabledInEdition(page: AppPage, edition: Edition): boolean {
 }
 
 /**
+ * Whether a person may sell at wholesale prices.
+ *
+ * One rule that was written out five times before it lived here: `UserService.canMakeWholesaleSale`, the till's own
+ * `canWholesale`, and three places in the browser preview — the question it answers and the two sales calls that enforce
+ * it. All five agreed, which is the only reason it survived; the copies that *enforce* it run in a different process
+ * from the copy that *answers* it, so a change to one would have looked like a bug in the other.
+ *
+ * This is not a capability. The table has no "may sell wholesale" because the brief makes it a per-person switch the
+ * Admin sets, and the Admin's own row cannot limit the Admin — the row is the Admin's decision about somebody else,
+ * which is the same reason `actorDiscountBasisPoints` gives the Admin the whole price.
+ *
+ * A role nobody recognises is refused rather than answered from the row. Every one of the five spellings did the
+ * second: `role === 'ADMIN'` is false for a value the product has never heard of, so `|| allowWholesale` decided it and
+ * a row saying yes meant yes. `roles.ts` states the rule for exactly this — an unrecognised role must never fall through
+ * to a default that happens to be permissive.
+ */
+export function maySellWholesale(user: { role: UserRole; permissions: Pick<UserPermissions, 'allowWholesale'> }): boolean {
+  const role = resolveRole(user.role)
+  if (role === null) return false
+  return role === 'ADMIN' || user.permissions.allowWholesale === true
+}
+
+/**
  * What a newly created account starts with: everything for the Admin, nothing for anybody else until it is granted.
  *
  * The parameter is a `Role`, not any value the `users.role` column can hold, so the deprecated `CASHIER` alias cannot be

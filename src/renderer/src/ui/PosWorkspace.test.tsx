@@ -388,6 +388,20 @@ describe('wholesale and credit are switches, and say so when they are off', () =
     expect(wholesale.textContent).not.toContain('LOCKED')
   })
 
+  it('never lets the Admin’s own row lock the Admin out', async () => {
+    /**
+     * The switch is the Admin's decision about somebody else, so it cannot be the thing that limits the Admin — the same
+     * reason an Admin's discount row does not cap an Admin's discount. Both of the till's wholesale tests above mount an
+     * ACCOUNT, which is the role the switch is *for*, and between them they left this case unpinned: a screen that read
+     * the row and ignored the role would pass them both, and would lock the one person who can grant the permission out
+     * of using it.
+     */
+    const screen = await mountTill(user('ADMIN', { allowWholesale: false }))
+    const wholesale = button(screen.container, /^Wholesale/u)
+    expect(wholesale.disabled, 'an Admin sells wholesale whatever the row says').toBe(false)
+    expect(wholesale.textContent).not.toContain('LOCKED')
+  })
+
   it('offers credit as a payment only to a caller who may sell on credit', async () => {
     const without = await mountTill(user('ACCOUNT', { allowCreditSales: false }))
     await act(async () => { press(button(without.container, /Vitamin C 500mg/u)) })

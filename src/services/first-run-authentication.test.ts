@@ -302,6 +302,16 @@ describe('first-run setup and authentication phase', () => {
       expect(() => fixture.host.saveProduct(4, inventoryProductDraft({ sku: 'SUPERVISOR-CREATE' }))).toThrow(/Admin/u)
       expect(fixture.host.canMakeWholesaleSale(2)).toBe(true)
       expect(fixture.host.canMakeWholesaleSale(3)).toBe(false)
+      /**
+       * The third case, and the one the two above cannot reach: both of those cashiers have a row that agrees with the
+       * answer, so a service that read the row and ignored the role would pass both. `maySellWholesale` is the rule, and
+       * this is the delegation pinned — an Admin whose own switch is off still sells wholesale, because the switch is
+       * the Admin's decision about somebody else.
+       */
+      const adminRow = fixture.host.listUsers(1).find((candidate) => candidate.role === 'ADMIN')!
+      expect(fixture.userService.canMakeWholesaleSale({
+        ...adminRow, permissions: { ...adminRow.permissions, allowWholesale: false },
+      }), "the Admin's own row cannot limit the Admin").toBe(true)
       expect(fixture.host.openPage(2, 'pos')).toEqual({ page: 'pos' })
       expect(fixture.host.listPosCustomers(2)).toEqual([])
       expect(() => fixture.host.listPosCustomers(0)).toThrow(/session has expired/i)
