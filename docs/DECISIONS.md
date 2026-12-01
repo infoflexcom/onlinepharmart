@@ -2039,3 +2039,75 @@ which a Supervisor does not hold, and the preview's export behind the products p
 false — the mutation's anchor did not match, so nothing had been changed and the tests passed against the fixed file;
 re-run with the anchor verified, it is caught by three tests. A surviving mutation is a claim about the tests, and it is
 worth checking that the mutation happened.
+
+## A table that said "Admin only" by leaving a cell empty
+
+`src/shared/auth/policy.ts` decides who may open which screen, and it is the one rule the shell's sidebar, the host's
+`getNavigation`, the phone's page checks and a dozen tests are all built on. It had two ways of saying "the Admin's
+only", and only one of them was a question.
+
+Most pages named a capability — `products` names `edit_products`, `reports` names `view_reports` — and the gate asked
+`can(role, capability)`. Six pages named nothing: the cell held `null`, and the gate had a second branch to answer it,
+`if (capability === null) return role === 'ADMIN'`. That branch was the only place in the function that decided a
+permission without consulting the table, and it was wrong in the quietest way available: it was correct, and it would
+have stayed correct after any change to `ADMIN_ONLY_CAPABILITIES` that it never read. The capabilities it should have
+been asking were already in the table — `manage_users`, `manage_settings`, `manage_clients` name exactly those pages,
+and `ADMIN_ONLY_CAPABILITIES` already says who holds them. So `null` was a third spelling of a rule something else
+owned. Each page now names its capability, the branch is gone, and the table is a `Record<AppPage, Capability>` with no
+cast on the literal.
+
+That last part found something else. The literal ended in `as Partial<Record<AppPage, Capability | null>>`, and a cast
+on an object literal switches off the excess-property check, so the table had been free to carry rows for pages that do
+not exist. It carried six: `expenses`, `purchases`, `suppliers`, `license`, `backup` and `license_activation`. Nothing
+in the product can pass any of them — `AppPage` does not include them, the shell renders a chain of `activePage === ...`
+that has no case for them, and the host's `PAGE_LABELS` is typed `NavigationItem[]` whose `id` is one of the eighteen
+real pages. Backup is a panel inside Settings; the licence screen is a start-up screen that runs before anybody signs
+in; `purchases` survives only as a *report section* id in `ReportsWorkspace.tsx`, which is a different list sharing a
+word. They were invisible to the compiler and not invisible to `pagesForRole`, which returns the table's own keys cast
+to `AppPage[]` — so the function every menu test compares against had been handing back six screens that cannot be
+opened. Removing them is why the type can now be `Record` rather than `Partial`: the compiler requires a capability for
+every page, and refuses a row for a page that is not one.
+
+Removing them orphaned `edit_stock`. Its only two readers had been the phantom `expenses` and `purchases` rows, so a
+capability the brief names — receive, adjust, stocktake, purchase orders — was granted to the Admin and asked by
+nothing, while the three methods that perform those acts each carried a hand-written `actor.role !== 'ADMIN'` beside a
+page gate keyed to `view_stock`, which a USER and a SUPERVISOR may both open. The page answers "may this person look at
+quantities" and the act answers "may this person change them"; only the second was written by hand. All three now ask
+`edit_stock`, through a new `roleMay(role, capability)` in `packages/core` that pairs `resolveRole` with `can` once. The
+pair had been written out by hand in four places in the browser preview, one of them as
+`can(resolveRole(user.role) ?? 'USER', 'export_audit')` — answering for an invented USER rather than refusing the value
+it was given. USER happens to hold no `export_audit`, so the accident landed on the right refusal, and `roles.ts` says
+why that is not good enough: an unrecognised role must never fall through to a default that happens to be permissive.
+
+The preview was missing five gates outright. Every cashier-shift, cash-drawer and report-export channel in the host
+begins with `requireReportsAccess`, which asks the policy table for the `reports` page; the preview asked only whether
+anybody was signed in, so a USER — who holds no `view_reports` and may not open the page — could open a shift, record a
+drawer event and export a day's summary in the demo. Four more methods (`getShopSettings` and the three approval reads)
+had no session check at all, where the host's begin with `requireSignedIn`: an approval queue is a list of the money
+somebody has asked to spend, and it answered with no user signed in whatsoever. The refusals now use the host's own
+sentences, because two hosts that refuse the same act in different words teach a person that one of them is broken.
+
+`src/main/permission-matrix.test.ts` now checks the capability table against the code that ships. Every capability must
+be named by some source file that is not a test and is not the file declaring it, or be listed with the rule that guards
+the act instead. This has been worth asking before: `see_cost` was granted and read by nothing until the round that
+built `maySeeCost`, and a page gate was once left pointing at a capability its screen did not use. Four capabilities are
+listed, each with the place its act is enforced — `manage_seats` and `manage_backup` behind the users and settings pages
+and the `ADMIN` rows on their IPC channels, `manage_licence` behind the `ipc:license:*` rows, and `sell_at_counter`
+because the product asks the till as two capabilities, `build_order` to open it and `take_payment` to settle it, whose
+intersection is the same two roles. A grant nobody consults cannot fail, which is why the list is checked in both
+directions: wiring one up fails the test until the entry is deleted.
+
+Twenty-five mutations were applied one at a time and twenty-four were caught. The survivor is
+`if (!may(user, 'export_audit'))` in the preview's audit export, which nothing can reach: the two roles that may open the
+audit page both hold `export_audit`, so the check exists only for a role nobody recognises, and the preview cannot
+create one. One mutation was caught only on the second attempt, and it is the interesting one — re-pointing `reports`
+from `view_reports` to `take_payment` left every test green, because those two capabilities are held by exactly the same
+pair of roles. Every assertion in the file was derived from the table, and a derived assertion cannot notice a page
+pointed at the wrong capability when the wrong one happens to match. The mapping is now written out in full as well, and
+the mutation is caught.
+
+`src/renderer/src/preview-bridge-gates.test.ts` is new with seven tests, and `src/main/stock-gates-host.test.ts` is new
+with two: the host's stock gates had no test at any level, which is why three hand-written role checks could sit beside a
+page gate a USER passes and nothing noticed. Each of those files asserts the positive case as well as the refusal — an
+Account reaching the shift that does not exist, an Admin stopped by the product rather than the role — because a gate
+that refuses everybody looks correct from the refused side.

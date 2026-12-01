@@ -17,7 +17,7 @@
  * This is a deliberately narrow vocabulary. It is not a general RBAC engine: it is the shop's own rules, written down
  * where a shopkeeper's sentence can be compared against the code.
  */
-import type { Role } from './roles'
+import { resolveRole, type Role } from './roles'
 
 /**
  * The operations the product distinguishes. Names are chosen to match the brief's paragraphs so that a reader can
@@ -163,6 +163,26 @@ export function maySeeCost(role: Role | null, supervisorSeesCost: boolean): bool
 /** True when the role holds the capability. The single decision point for capability questions. */
 export function can(role: Role, capability: Capability): boolean {
   return capabilitiesFor(role).has(capability)
+}
+
+/**
+ * `can`, for a role value that came out of the database or off an old client.
+ *
+ * `can` takes a `Role` and throws on anything else: it looks the role up in a table of capability sets and calls
+ * `.has()` on what it finds, and for a value the table has never heard of what it finds is `undefined`. So every caller
+ * has to resolve first, and callers had started writing that pair out by hand — the browser preview as a local `may()`,
+ * the desktop host as `actor.role !== 'ADMIN'` beside a page gate a USER could pass. Two copies of a rule is two chances
+ * to update one of them, and the failure mode of the copy that forgets `resolveRole` is a `TypeError` out of a
+ * permission question.
+ *
+ * A value that is not a role holds nothing. That is the answer `roles.ts` asks for — an unrecognised role must never
+ * fall through to a default that happens to be permissive — and it is why this returns false rather than throwing: the
+ * column's CHECK was widened once already, by migration 016, to add two roles, and the day it is widened again the new
+ * role must be refused by every gate at once, not crash them.
+ */
+export function roleMay(role: unknown, capability: Capability): boolean {
+  const resolved = resolveRole(role)
+  return resolved !== null && can(resolved, capability)
 }
 
 /**

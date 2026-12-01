@@ -14,6 +14,7 @@ import type {
 } from '../shared/shop/types'
 import type { CurrencyDefinition } from '../currency/catalog'
 import type { Edition } from '../editions'
+import { roleMay } from '../../packages/core/src/index'
 import { AuthService, toPublicUser } from '../services/auth-service'
 import { ShopService } from '../services/shop-service'
 import { SetupService } from '../services/setup-service'
@@ -452,19 +453,23 @@ export class DesktopHostController {
 
   receiveStock(senderId: number, input: ReceiveStockInput): StockMutationResult {
     const { actor, edition } = this.requireInventoryAccess(senderId, 'stock')
-    if (actor.role !== 'ADMIN') throw new Error('Only the Admin can receive stock because receiving records include supplier costs.')
+    // The page gate above is `view_stock`, which a USER and a SUPERVISOR may open to look at quantities. Receiving is a
+    // different act and the table names it: `edit_stock`, which `ADMIN_ONLY_CAPABILITIES` reserves. This used to be a
+    // hand-written `actor.role !== 'ADMIN'` beside that gate — correct, and the only spelling of the rule nowhere near
+    // the table that owns it.
+    if (!roleMay(actor.role, 'edit_stock')) throw new Error('Only the Admin can receive stock because receiving records include supplier costs.')
     return this.requireInventoryService().receiveStock(input, actor, edition)
   }
 
   adjustStock(senderId: number, input: StockAdjustmentInput): StockMutationResult {
     const { actor, edition } = this.requireInventoryAccess(senderId, 'stock')
-    if (actor.role !== 'ADMIN') throw new Error('Only the Admin can adjust stock.')
+    if (!roleMay(actor.role, 'edit_stock')) throw new Error('Only the Admin can adjust stock.')
     return this.requireInventoryService().adjustStock(input, actor, edition)
   }
 
   recordStocktake(senderId: number, input: StocktakeInput): StockMutationResult {
     const { actor, edition } = this.requireInventoryAccess(senderId, 'stock')
-    if (actor.role !== 'ADMIN') throw new Error('Only the Admin can complete a stocktake.')
+    if (!roleMay(actor.role, 'edit_stock')) throw new Error('Only the Admin can complete a stocktake.')
     return this.requireInventoryService().recordStocktake(input, actor, edition)
   }
 

@@ -1064,3 +1064,32 @@ ACCOUNT, who has no section selector. Both read the same member of the same repo
 | A refused amount keeps the form | Entering more than is owed is refused in the Server's own words, and what was typed is still in the fields | ☐ pass ☐ fail |
 | A personal export | An ACCOUNT exporting their summary gets a file carrying the balances they were just shown, with names, balances and credit limits | ☐ pass ☐ fail |
 | Cost stays out of it | In that same personal file the cost and gross-profit lines are present with nothing against them, and no cost figure appears anywhere in it | ☐ pass ☐ fail |
+
+### Looking at stock, and changing it
+
+The Stock page is unlocked by `view_stock`, which a picker holds; receiving, adjusting and counting stock is `edit_stock`,
+which the table reserves to the Admin. Two different questions on one screen, and the second was a hand-written role
+comparison until this round.
+
+| Check | Expected on the machine | Status |
+| --- | --- | --- |
+| A picker may open the page | Signed in as a USER on a client PC, **Stock** is in the sidebar and opens, showing quantities | ☐ pass ☐ fail |
+| A picker may not receive | The same USER at *Receive stock* is refused with "Only the Admin can receive stock because receiving records include supplier costs." | ☐ pass ☐ fail |
+| A picker may not adjust | The same USER at *Adjust stock* is refused with "Only the Admin can adjust stock." | ☐ pass ☐ fail |
+| A picker may not count | The same USER at *Stocktake* is refused with "Only the Admin can complete a stocktake." | ☐ pass ☐ fail |
+| No cost on the way past | None of the three refusals names a cost figure or a supplier price to the picker | ☐ pass ☐ fail |
+| The Admin still can | Signed in as the Admin, all three succeed against a real product, and each writes its audit row | ☐ pass ☐ fail |
+
+### The demo's reports page
+
+In the browser preview, every cashier-shift, cash-drawer and report-export act is gated on the `reports` page, as the
+licensed host gates the same channels. It used to be gated on nothing but a session.
+
+| Check | Expected in the browser preview | Status |
+| --- | --- | --- |
+| A picker is refused the page | Signed in as a USER, opening a cashier shift is refused with "You do not have permission to open this page." — not with "Cashier shifts are available only in a Supermarket edition." | ☐ pass ☐ fail |
+| The reason is the right one | The same USER is refused the drawer event and the summary CSV export with the same sentence | ☐ pass ☐ fail |
+| An Account gets through | Signed in as an ACCOUNT, the same acts are reached: the shift close reports the shift does not exist rather than the role | ☐ pass ☐ fail |
+| A Supervisor is refused too | Signed in as a SUPERVISOR, the acts are refused with the page sentence, since a Supervisor holds no report rights | ☐ pass ☐ fail |
+| The day close, two layers | A USER closing the day hears about the page; an ACCOUNT hears "This action is restricted to the Admin." | ☐ pass ☐ fail |
+| Nothing answers signed out | With no session, the approval queue and the shop settings answer "Your session has expired. Sign in again." rather than returning data | ☐ pass ☐ fail |

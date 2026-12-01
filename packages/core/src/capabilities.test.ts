@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ADMIN_ONLY_CAPABILITIES, can, maySeeCost, rolesWith } from './capabilities'
+import { ADMIN_ONLY_CAPABILITIES, CAPABILITIES, can, maySeeCost, rolesWith, roleMay } from './capabilities'
 import { ROLES, resolveRole } from './roles'
 
 /**
@@ -65,5 +65,46 @@ describe('who may be sent a cost figure', () => {
     // other non-Admin role, the one the setting is about.
     expect(resolveRole('CASHIER')).toBe('USER')
     expect(maySeeCost(resolveRole('CASHIER'), true)).toBe(false)
+  })
+})
+
+describe('asking about a role value that came out of the database', () => {
+  /**
+   * `can` takes a `Role`, and throws on anything else, because it looks the role up in a table of capability sets and
+   * calls `.has()` on what it finds. Every caller therefore has to resolve first — and two of them had written that
+   * resolve-then-ask pair out by hand, the browser preview as a local `may()` and the desktop host as a hand-written
+   * `actor.role !== 'ADMIN'` beside a page gate. One exported helper is the pair stated once, next to the table that
+   * owns both halves.
+   */
+  it('agrees with can() for every role and every capability', () => {
+    for (const role of ROLES) {
+      for (const capability of CAPABILITIES) {
+        expect(roleMay(role, capability), `${role} / ${capability}`).toBe(can(role, capability))
+      }
+    }
+    // Written out too, because the loop above is derived from the same two tables it compares.
+    expect(roleMay('USER', 'edit_stock')).toBe(false)
+    expect(roleMay('ADMIN', 'edit_stock')).toBe(true)
+    expect(roleMay('SUPERVISOR', 'view_audit')).toBe(true)
+    expect(roleMay('ACCOUNT', 'take_payment')).toBe(true)
+  })
+
+  it('answers false for a value that is not a role, instead of throwing', () => {
+    // The users.role column's CHECK has been widened once already, by migration 016, to add two roles. The day it is
+    // widened again, this is the function an IPC handler reaches for, and a throw out of a permission question is a
+    // crash wearing a refusal's clothes.
+    for (const notARole of ['OWNER', '', 'admin', null, undefined, 3, {}]) {
+      for (const capability of ['edit_stock', 'view_audit', 'take_payment'] as const) {
+        expect(roleMay(notARole, capability), `${String(notARole)} / ${capability}`).toBe(false)
+      }
+    }
+  })
+
+  it('resolves the legacy alias before it asks, so CASHIER is answered as USER', () => {
+    expect(roleMay('CASHIER', 'build_order'), 'a picker may still pick').toBe(true)
+    expect(roleMay('CASHIER', 'edit_stock'), 'and may not receive stock').toBe(false)
+    for (const capability of CAPABILITIES) {
+      expect(roleMay('CASHIER', capability), `CASHIER / ${capability}`).toBe(can('USER', capability))
+    }
   })
 })

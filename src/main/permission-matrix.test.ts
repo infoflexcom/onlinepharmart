@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { authorize, policyKeys, ROLES, type Role } from '../../packages/core/src/index'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { authorize, policyKeys, ROLES, CAPABILITIES, type Capability, type Role } from '../../packages/core/src/index'
 import { pagesForRole } from '../shared/auth/policy'
 import { EDITIONS } from '../editions'
 import type { AppPage } from '../shared/auth/types'
@@ -211,6 +213,99 @@ describe('the on-screen menus agree with the table', () => {
     for (const edition of EDITIONS) {
       expect(pagesForRole('ACCOUNT', edition), `ACCOUNT reaches customers in ${edition}`).toContain('customers')
       expect(authorize('ipc:reports:debtor-payment', 'ACCOUNT', true).allowed, 'the host allows it too').toBe(true)
+    }
+  })
+})
+
+/**
+ * A capability nobody asks is a capability that does nothing.
+ *
+ * This has happened here three times. `see_cost` was added to the table, granted to the Admin, and read by no code at
+ * all until the round that built `maySeeCost`; a supervisor exception was written into a comment and never wired; and a
+ * page gate was left pointing at a capability the screen did not use. Each time the table looked complete and the
+ * product was missing the rule, and each time nothing failed — because a grant that is never consulted cannot fail.
+ *
+ * So the table is checked against the code that ships. Every capability must be named by some source file that is not a
+ * test and is not the file declaring it, or be listed here with the place its act is enforced instead. The list is the
+ * honest record: it says which of the brief's sentences the product answers with a coarser rule, and where.
+ */
+const SCAN_ROOTS = ['src', 'mobile/src', 'packages/core/src', 'installer/src', 'buildstudio/src', 'cloud'] as const
+const DECLARING_FILE = join('packages', 'core', 'src', 'capabilities.ts')
+
+function shippedSources(): string[] {
+  const found: string[] = []
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name === 'dist') continue
+        walk(join(dir, entry.name))
+      } else if (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) {
+        if (!entry.name.includes('.test.')) found.push(join(dir, entry.name))
+      }
+    }
+  }
+  for (const root of SCAN_ROOTS) if (existsSync(root)) walk(root)
+  return found
+}
+
+/** The files, outside the declaring one, that name a capability. A name in a string or a comment counts; that is a blunt
+ * instrument, and it is blunt in the safe direction — it can only ever say "asked" too readily, never too rarely. */
+function filesThatAsk(capability: Capability, sources: string[]): string[] {
+  const needle = new RegExp(`['"]${capability}['"]`, 'u')
+  return sources.filter((file) => file !== DECLARING_FILE && needle.test(readFileSync(file, 'utf8')))
+}
+
+/**
+ * Capabilities the table names that no reachable decision distinguishes, with the rule that does guard the act. Each one
+ * is a sentence in the brief the product answers with a coarser question — "is this the Admin?" — asked at a layer that
+ * already owns the channel or the page.
+ */
+const ENFORCED_MORE_COARSELY: Record<string, string> = {
+  manage_seats: 'the users page, which `manage_users` unlocks, and `requireAdmin` on every `team:set-*` channel',
+  manage_backup: 'the settings page, which `manage_settings` unlocks, and the `ADMIN` row on each `ipc:backup:*` channel',
+  manage_licence: 'the `ADMIN` row on each `ipc:license:*` channel; activation itself runs before anybody signs in',
+  sell_at_counter: '`build_order` opens the till and `take_payment` settles it, whose intersection is the same two roles',
+}
+
+/**
+ * `see_cost` is asked, but beside its own table: the Supervisor exception means the question cannot be answered by
+ * `can()` alone, so `maySeeCost` holds it and `cost-visibility.ts` is the one place that reads the shop setting and
+ * calls it. Named here so the check above does not have to pretend the declaring file is a stranger to its own rule.
+ */
+const ASKED_BESIDE_ITS_TABLE: Record<string, { by: string; calledFrom: string }> = {
+  see_cost: { by: 'maySeeCost', calledFrom: join('src', 'services', 'cost-visibility.ts') },
+}
+
+describe('every capability the table names is asked by something that ships', () => {
+  const sources = shippedSources()
+
+  it('reads a real set of files, so a silent empty scan cannot pass', () => {
+    expect(sources.length, 'the scan found almost nothing').toBeGreaterThan(150)
+    expect(sources).toContain(join('src', 'shared', 'auth', 'policy.ts'))
+    expect(sources, 'the declaring file is scanned too, and excluded by name below').toContain(DECLARING_FILE)
+  })
+
+  it('asks every capability, or lists it with the rule that guards the act instead', () => {
+    const unasked = CAPABILITIES
+      .filter((capability) => !(capability in ASKED_BESIDE_ITS_TABLE))
+      .filter((capability) => filesThatAsk(capability, sources).length === 0)
+    expect(unasked.sort()).toEqual(Object.keys(ENFORCED_MORE_COARSELY).sort())
+  })
+
+  it('keeps that list from going stale in either direction', () => {
+    for (const [capability, guard] of Object.entries(ENFORCED_MORE_COARSELY)) {
+      const asking = filesThatAsk(capability as Capability, sources)
+      // Wired up at last: delete the entry rather than leave a note saying the capability does nothing when it does.
+      expect(asking, `${capability} is asked by ${asking.join(', ')} — it is enforced by ${guard}, so remove the entry`).toEqual([])
+      expect(guard.length, `${capability} needs a reason`).toBeGreaterThan(20)
+    }
+  })
+
+  it('checks the capability asked beside its table is really asked there, and really called', () => {
+    const table = readFileSync(DECLARING_FILE, 'utf8')
+    for (const [capability, { by, calledFrom }] of Object.entries(ASKED_BESIDE_ITS_TABLE)) {
+      expect(table, `${capability} is not asked inside ${by}`).toMatch(new RegExp(`can\\(role, '${capability}'\\)`, 'u'))
+      expect(readFileSync(calledFrom, 'utf8'), `${calledFrom} does not call ${by}`).toContain(by)
     }
   })
 })

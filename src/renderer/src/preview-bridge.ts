@@ -20,7 +20,7 @@ import type { PrintLogEntry } from '../../services/print-gate-service'
 import { drawerAdjustmentSigned, expectedDrawerCash } from '../../services/cash-drawer'
 import { actorDiscountBasisPoints, maximumDiscountFor, resolveDiscountCap, shopDiscountLimit } from '../../services/discount-cap'
 import type { DiscountCap } from '../../services/discount-cap'
-import { can, maySeeCost, resolveRole, type Capability } from '../../../packages/core/src/index'
+import { maySeeCost, resolveRole, roleMay, type Capability } from '../../../packages/core/src/index'
 import { createPreviewAudit } from './preview-audit'
 import { createAuditCsv } from '../../services/audit-export'
 import type {
@@ -312,8 +312,9 @@ export function createPreviewBridge(): InfoflexBridge {
    * The positive questions below ("may this person see every order?") depend on that as much as the refusals do.
    */
   function may(user: PublicUser, capability: Capability): boolean {
-    const role = resolveRole(user.role)
-    return role !== null && can(role, capability)
+    // The resolve-then-ask pair, from the package that owns both halves. This file used to spell it out; so, in a
+    // different shape, did the desktop host.
+    return roleMay(user.role, capability)
   }
 
   /**
@@ -645,6 +646,23 @@ export function createPreviewBridge(): InfoflexBridge {
     return rows
   }
 
+  /**
+   * The reports page, asked the way the licensed host asks it.
+   *
+   * Every cashier-shift, cash-drawer and report-export channel in `desktop-host-controller.ts` begins with
+   * `requireReportsAccess`, which is `requirePageAccess(actor, 'reports', edition)`. The preview asked only whether
+   * anybody was signed in, so a USER — who holds no `view_reports` and may not open the page — could open a shift,
+   * record a drawer event and export a day's summary here. The demo is the first thing a prospective shop is shown, and
+   * a demo that offers an act the product refuses teaches them the wrong thing about the product.
+   *
+   * The sentence is the host's, character for character, and the same one `requireInventoryPage` already throws.
+   */
+  function requireReportsPage(): PublicUser {
+    const user = getActiveUser()
+    if (!canAccessPageForRole(user, 'reports', edition)) throw new Error('You do not have permission to open this page.')
+    return user
+  }
+
   function requireReturnPage(): PublicUser {
     const user = getActiveUser()
     if (!canAccessPageForRole(user, 'returns', edition)) throw new Error('You do not have permission to open the Returns page.')
@@ -684,7 +702,12 @@ export function createPreviewBridge(): InfoflexBridge {
     async importLicenseFile() { throw new Error('License file import is available in the Electron desktop host.') },
     async activateOnsite() { throw new Error('On-site activation is available in the Electron desktop host.') },
     async checkInLicense() { return { checkedAt: new Date().toISOString(), updated: false, status: 'active', message: 'Browser preview does not contact the license service.' } },
-    async getShopSettings() { return structuredClone(settings) },
+    async getShopSettings() {
+      // The host's `getShopSettings` begins with `requireSignedIn`. The shop's own details — its name, its currency, and
+      // the supervisor setting that decides what a Supervisor is shown — are not anonymous information.
+      getActiveUser()
+      return structuredClone(settings)
+    },
     async completeFirstRun(input: FirstRunInput) {
       if (accounts.size) throw new Error('First-run setup has already been completed.')
       if (!input?.admin) throw new Error('Enter the required Admin account details.')
@@ -810,9 +833,22 @@ export function createPreviewBridge(): InfoflexBridge {
       previewKeepRunning = { ...settings }
       return previewKeepRunning
     },
-    async listPendingApprovals(): Promise<ApprovalRequestView[]> { return previewApprovals.filter((request) => request.status === 'PENDING') },
-    async listRecentApprovals(): Promise<ApprovalRequestView[]> { return previewApprovals.filter((request) => request.status !== 'PENDING') },
-    async pendingApprovalCount(): Promise<number> { return previewApprovals.filter((request) => request.status === 'PENDING').length },
+    /**
+     * The host's three approval channels all begin with `requireSignedIn`, so the preview's do too. An approval queue is
+     * a list of the money somebody has asked to spend, and it answered here with no user signed in at all.
+     */
+    async listPendingApprovals(): Promise<ApprovalRequestView[]> {
+      getActiveUser()
+      return previewApprovals.filter((request) => request.status === 'PENDING')
+    },
+    async listRecentApprovals(): Promise<ApprovalRequestView[]> {
+      getActiveUser()
+      return previewApprovals.filter((request) => request.status !== 'PENDING')
+    },
+    async pendingApprovalCount(): Promise<number> {
+      getActiveUser()
+      return previewApprovals.filter((request) => request.status === 'PENDING').length
+    },
     async resolveApproval(requestId: string, decision: 'APPROVE' | 'REJECT'): Promise<ApprovalRequestView> {
       const user = getActiveUser()
       /**
@@ -828,8 +864,7 @@ export function createPreviewBridge(): InfoflexBridge {
        * The `!user` half was dead: `getActiveUser` throws "Your session has expired" rather than returning nothing, and
        * its return type says so.
        */
-      const role = resolveRole(user.role)
-      if (role === null || !can(role, 'approve_money')) throw new Error('Only an Admin can decide this request.')
+      if (!may(user, 'approve_money')) throw new Error('Only an Admin can decide this request.')
       const request = previewApprovals.find((entry) => entry.id === requestId)
       if (!request || request.status !== 'PENDING') throw new Error('This request was already decided.')
       request.status = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED'
@@ -1343,7 +1378,7 @@ export function createPreviewBridge(): InfoflexBridge {
       // refused the right people for every role a shop can create, but the installed gate resolves a legacy CASHIER row
       // to a USER and refuses it, so the copy admitted exactly the one person the real gate would turn away.
       const printRole = resolveRole(user.role)
-      if (printRole === null || !can(printRole, 'print_documents')) {
+      if (!may(user, 'print_documents')) {
         throw new Error(`A ${(printRole ?? user.role).toLowerCase()} account cannot print documents.`)
       }
       if (!['THERMAL_80', 'THERMAL_58', 'A4_RECEIPT', 'A4_INVOICE'].includes(layout)) throw new Error('Choose a valid receipt or invoice layout.')
@@ -1741,8 +1776,7 @@ export function createPreviewBridge(): InfoflexBridge {
       // used to admit a Supervisor here — the behaviour that existed before the role became audit-only — so the demo
       // showed a person deciding a return the product refuses. One sentence, spelled the same way in both hosts, and the
       // same derivation as `resolveApproval` above, so the two approval gates cannot drift apart.
-      const returnRole = resolveRole(user.role)
-      if (returnRole === null || !can(returnRole, 'approve_money')) {
+      if (!may(user, 'approve_money')) {
         throw new Error('Only the Admin can approve a return above the requester’s limit.')
       }
       const index = previewReturns.findIndex((candidate) => candidate.id === Number(returnId))
@@ -1789,7 +1823,7 @@ export function createPreviewBridge(): InfoflexBridge {
       return buildPreviewAccountingReport(input, user, settings, edition, previewShifts, previewDayCloses, previewCustomers)
     },
     async exportReportCsv(input: ReportExportInput) {
-      const user = getActiveUser()
+      const user = requireReportsPage()
       if (input.section !== 'summary' && user.role !== 'ADMIN') throw new Error('Detailed reports are restricted to the Admin.')
       if (input.section !== 'summary') throw new Error('Detailed exports are available from the licensed desktop host, not this memory-only preview.')
       const report = buildPreviewAccountingReport(input, user, settings, edition, previewShifts, previewDayCloses, previewCustomers)
@@ -1802,6 +1836,10 @@ export function createPreviewBridge(): InfoflexBridge {
       throw new Error('PDF export is available from the licensed desktop host, not this memory-only preview.')
     },
     async closeReportingDay(input: CloseDayInput): Promise<DayCloseRecord> {
+      // Two layers, as in the host: `requireReportsAccess` on the channel and `requireAdmin` inside `closeDay`. A USER
+      // hears about the page and an ACCOUNT hears about the Admin. Both are refusals; only the reason differs, and the
+      // reason is the part a person acts on.
+      requireReportsPage()
       const user = requireAdmin()
       const report = buildPreviewAccountingReport({ period: 'DAY', date: input.businessDate }, user, settings, edition, previewShifts, previewDayCloses, previewCustomers)
       if (!report.cashPosition) throw new Error('Choose a business date for the cash close.')
@@ -1831,7 +1869,9 @@ export function createPreviewBridge(): InfoflexBridge {
       return structuredClone(saved)
     },
     async openCashierShift(input: OpenCashierShiftInput): Promise<CashierShiftReportRow> {
-      const user = getActiveUser()
+      // The page before the edition, as in the host: `requireReportsAccess` runs before the service that knows shifts
+      // are a Supermarket thing. A USER told "shifts are a Supermarket thing" would learn the wrong reason.
+      const user = requireReportsPage()
       if (edition === 'PHARMACY') throw new Error('Cashier shifts are available only in a Supermarket edition.')
       if (previewShifts.some((shift) => shift.status === 'OPEN' && shift.cashierId === user.id)) throw new Error('You already have an open cashier shift.')
       const openingFloatMinor = previewMoney(input.openingFloat)
@@ -1860,7 +1900,7 @@ export function createPreviewBridge(): InfoflexBridge {
       return structuredClone(shift)
     },
     async closeCashierShift(input: CloseCashierShiftInput): Promise<CashierShiftReportRow> {
-      const user = getActiveUser()
+      const user = requireReportsPage()
       const index = previewShifts.findIndex((shift) => shift.id === input.shiftId && shift.status === 'OPEN')
       const existing = previewShifts[index]
       if (!existing) throw new Error('This cashier shift is no longer open.')
@@ -1880,7 +1920,7 @@ export function createPreviewBridge(): InfoflexBridge {
       return structuredClone(closed)
     },
     async recordCashDrawerEvent(input: CashDrawerEventInput): Promise<void> {
-      const user = getActiveUser()
+      const user = requireReportsPage()
       const index = previewShifts.findIndex((shift) => shift.id === input.shiftId && shift.status === 'OPEN')
       const existing = previewShifts[index]
       if (!existing) throw new Error('Drawer events can be recorded only on an open shift.')
@@ -1959,7 +1999,14 @@ export function createPreviewBridge(): InfoflexBridge {
     async exportAudit(input: AuditExportInput): Promise<AuditExportResult> {
       const user = getActiveUser()
       if (!canAccessPageForRole(user, 'audit', edition)) throw new Error('You do not have permission to audit the day.')
-      if (!can(resolveRole(user.role) ?? 'USER', 'export_audit')) {
+      /**
+       * The two roles that can open the audit page both hold `export_audit`, so this refuses nobody a shop can create.
+       * What it is here for is the role nobody recognises: it used to read `can(resolveRole(user.role) ?? 'USER', ...)`,
+       * which answered for an invented USER rather than refusing the value it was given. USER happens to hold no
+       * `export_audit`, so the accident landed on the right refusal — and `roles.ts` says why that is not good enough:
+       * an unrecognised role must never fall through to a default that happens to be permissive. `may` refuses it.
+       */
+      if (!may(user, 'export_audit')) {
         throw new Error('Your role may read the audit but not export it.')
       }
       // Built from the very report the caller was shown, which is the property that matters: an export is not a second

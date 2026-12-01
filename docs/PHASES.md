@@ -1939,3 +1939,27 @@ after a payment attempt, its reprint reasons are empty, its voids are always emp
 It exports CSV only and throws for Excel, since a tab cannot run `exceljs` synchronously. Third, no Supervisor has signed
 a day off in a real shop, no drawer has been counted against a real close, and no exported file has been opened in a real
 Excel — those are owed checks in `docs/RELEASE-CHECKLIST.md`, not passes.
+
+
+Two rules the capability table owned had been re-spelled elsewhere, and both re-spellings were correct, which is why
+they lasted. `src/shared/auth/policy.ts` said "the Admin's only" with a `null` in the page's capability cell and a
+second branch in the gate to answer it, for six pages whose capabilities — `manage_users`, `manage_settings`,
+`manage_clients` — were already in the table and granted to nobody else. The same literal ended in a cast, which turned
+off the excess-property check and let the table carry six rows for pages that do not exist: `expenses`, `purchases`,
+`suppliers`, `license`, `backup` and `license_activation`, none of them an `AppPage`, none of them renderable, all of
+them returned by `pagesForRole` to every test that compares the menus. The table is now a `Record<AppPage, Capability>`
+with no cast, so a page with no capability is a compile error and a capability for a page that does not exist is one too.
+Removing the phantom rows orphaned `edit_stock`, whose only readers had been two of them, and the three host methods
+that receive, adjust and count stock — the acts it names — were each deciding with a hand-written `actor.role !==
+'ADMIN'` beside a page gate keyed to `view_stock`, which a USER may open. They ask the capability now, through a
+`roleMay(role, capability)` in `packages/core` that pairs `resolveRole` with `can` once instead of at each caller; four
+callers in the browser preview had written the pair out, one of them defaulting an unrecognised role to `'USER'` rather
+than refusing it. The preview was also missing five gates the host asks for: every cashier-shift, cash-drawer and
+report-export channel begins with the `reports` page there and with nothing but a session here, so a USER could open a
+shift and export a day's summary in the demo, and four more methods answered with no user signed in at all.
+`permission-matrix.test.ts` now checks the capability table against the shipped source and requires every capability to
+be asked, or listed with the coarser rule that guards its act — four are listed, and the list is checked in both
+directions so wiring one up fails until the entry goes. Twenty-five mutations, twenty-four caught; the survivor is an
+audit-export role check no reachable role can fail, and one mutation (re-pointing `reports` at a capability with the
+same two holders) was caught only after the mapping was written out in full, because every assertion in the file had
+been derived from the thing under test.

@@ -13,10 +13,28 @@ export const MAX_SQLITE_MINOR_UNITS = 9_223_372_036_854_775_807n
  * open Returns and Reports even though a USER may not process a return or read a report. Now each page names the
  * capability that unlocks it, and the roles come from the same capability sets the policy table uses.
  *
- * `null` in the capability column means "Admin only", for pages where no named staff capability applies — users,
- * settings, licence, backup, mobile access, approvals.
+ * Every page names a capability, including the Admin's own. There used to be a `null` in this column meaning "Admin
+ * only", for the pages where no staff capability seemed to apply — users, settings, mobile access — and the gate had a
+ * second branch to answer it: `if (capability === null) return role === 'ADMIN'`. That branch was the only place in the
+ * function that decided a permission without asking the table, and it was wrong in the quietest possible way: it was
+ * right today, and it would have stayed right after any change to `ADMIN_ONLY_CAPABILITIES` that the branch never read.
+ *
+ * The capabilities were already there. `manage_users`, `manage_settings` and `manage_clients` name exactly those pages,
+ * and `ADMIN_ONLY_CAPABILITIES` already says who holds them, so `null` was a third spelling of a rule the table owned.
+ * Naming them retires the branch, and it makes the type honest: the table is a `Record<AppPage, Capability>`, so the
+ * compiler now requires a capability for every page and refuses a row for a page that does not exist.
+ *
+ * Which capability unlocks which page. Exported because the tests that compare the menus with the table read it, and
+ * because a page gate that cannot be inspected cannot be argued with.
+ *
+ * `Record<AppPage, Capability>` is the point. It is not `Partial`, so a page with no row is a compile error rather than
+ * a refusal discovered in production; it carries no `| null`, so "Admin only" can only be said by naming a capability
+ * that only the Admin holds; and with no cast on the literal, a row for a page that is not an `AppPage` is a compile
+ * error too. Six such rows were here — `expenses`, `purchases`, `suppliers`, `license`, `backup`, `license_activation` —
+ * naming screens that cannot be opened, labelled or rendered, and the cast that ended the literal was what hid them.
+ * Backup lives inside the settings page and the licence screen is a start-up screen, so neither is a page at all.
  */
-const PAGE_CAPABILITY: Partial<Record<AppPage, Capability | null>> = {
+export const PAGE_CAPABILITY: Record<AppPage, Capability> = {
   dashboard: 'view_dashboard',
   pos: 'build_order',
   // The order-to-receipt workflow. The same capability as the till, because picking goods is the first half of
@@ -27,29 +45,26 @@ const PAGE_CAPABILITY: Partial<Record<AppPage, Capability | null>> = {
   batches: 'view_stock_detail',
   returns: 'process_returns',
   customers: 'take_payment',
-  suppliers: 'edit_products',
   reports: 'view_reports',
-  users: null,
-  mobile: null,
-  settings: null,
-  license: null,
-  backup: null,
-  license_activation: null,
+  users: 'manage_users',
+  // Client PCs and the phones paired to them: the brief's "approve/revoke client PCs".
+  mobile: 'manage_clients',
+  settings: 'manage_settings',
   approvals: 'approve_money',
   audit: 'view_audit',
-  expenses: 'edit_stock',
-  purchases: 'edit_stock',
   departments: 'edit_products',
   promotions: 'edit_products',
   loyalty: 'edit_products',
   shifts: 'do_cash_count',
-} as Partial<Record<AppPage, Capability | null>>
+}
 
 /**
  * Whether a role may open a page, derived from the same capability sets the server enforces.
  *
  * A page with no row in `PAGE_CAPABILITY` is refused rather than allowed, for the same reason an IPC channel with no
- * policy row is refused: a new page must be given a capability deliberately.
+ * policy row is refused: a new page must be given a capability deliberately. The type now insists on the row at compile
+ * time, so the runtime check below is only for a caller that ignored the type — a string from a URL, or a page added to
+ * the union in one place and not the other.
  */
 export function canAccessPageForRole(user: PublicUser | null, page: AppPage, edition: Edition | null): boolean {
   if (!user || !user.isActive || user.isLocked || !edition || !isEnabledInEdition(page, edition)) return false
@@ -70,9 +85,10 @@ export function canAccessPageForRole(user: PublicUser | null, page: AppPage, edi
    */
   const role = resolveRole(user.role)
   if (role === null) return false
-  const capability = PAGE_CAPABILITY[page]
-  if (capability === null || capability === undefined) return role === 'ADMIN'
-  return can(role, capability)
+  // One question, one answer, from the table. The `hasOwnProperty` check above is what keeps an unknown page out of
+  // this lookup: the type says every `AppPage` has a capability, and nothing at runtime can promise the caller obeyed
+  // the type.
+  return can(role, PAGE_CAPABILITY[page])
 }
 
 /** Every page a role may open in an edition, for the navigation and for the tests that compare the two. */

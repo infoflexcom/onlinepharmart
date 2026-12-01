@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { canAccessPageForRole, pagesForRole } from './policy'
+import { canAccessPageForRole, pagesForRole, PAGE_CAPABILITY } from './policy'
+import { rolesWith } from '../../../packages/core/src/capabilities'
 import { STORED_ROLES, resolveRole } from '../../../packages/core/src/roles'
 import type { PublicUser, UserRole } from './types'
 import type { AppPage } from './types'
@@ -102,14 +103,96 @@ describe('who the gate refuses, whatever their role', () => {
   })
 
   it('gives an Admin-only page to the Admin and to nobody else', () => {
-    // `settings` carries no capability: the gate answers from the role directly. That branch has to be right too, and
-    // it is the one place in the function that does not go through `can`.
-    for (const edition of EDITIONS) {
-      expect(canAccessPageForRole(person('ADMIN'), 'settings', edition), `Admin in ${edition}`).toBe(true)
-      for (const role of ['ACCOUNT', 'USER', 'SUPERVISOR', 'CASHIER'] as const) {
-        expect(canAccessPageForRole(person(role), 'settings', edition), `${role} in ${edition}`).toBe(false)
+    /**
+     * `settings` used to carry no capability, and the gate answered it from the role directly — `if (capability ===
+     * null) return role === 'ADMIN'`, the one branch in the function that decided a permission without asking the table.
+     * The page now names `manage_settings`, so this is an ordinary row and the branch is gone. Every page the brief
+     * reserves to the Admin is checked here, because "Admin only" is now only ever a claim about a capability.
+     */
+    for (const page of ['settings', 'users', 'mobile'] as AppPage[]) {
+      for (const edition of EDITIONS) {
+        expect(canAccessPageForRole(person('ADMIN'), page, edition), `Admin on ${page} in ${edition}`).toBe(true)
+        for (const role of ['ACCOUNT', 'USER', 'SUPERVISOR', 'CASHIER'] as const) {
+          expect(canAccessPageForRole(person(role), page, edition), `${role} on ${page} in ${edition}`).toBe(false)
+        }
       }
     }
+  })
+
+  it('says "Admin only" by naming a capability only the Admin holds, never by leaving one out', () => {
+    // The rule this pins: the page table cannot grant or withhold a page by omission. A row that named a capability some
+    // other role holds would be a different product; a row that named nothing would be the old `null` branch back again.
+    for (const page of ['settings', 'users', 'mobile'] as AppPage[]) {
+      expect(rolesWith(PAGE_CAPABILITY[page]), `${page} is the Admin's`).toEqual(['ADMIN'])
+    }
+  })
+
+  /**
+   * The whole mapping, written out. Everything else here is derived — from `rolesWith`, from `can`, from the table's own
+   * keys — and a derived assertion cannot tell a page pointed at the wrong capability when the wrong capability happens
+   * to have the same holders. `reports` is the case that proves it: re-pointing it from `view_reports` to
+   * `take_payment` answers identically for all four roles, because those two capabilities are held by exactly the same
+   * pair, and every derived test above stayed green. The two mean different things — one is "may read a report", the
+   * other "may take money at a till" — and the day the brief gives a Supervisor the first, the page must follow the
+   * capability it was pointed at, not the one that happened to match.
+   */
+  it('points every page at the capability the brief means by it', () => {
+    expect(PAGE_CAPABILITY).toEqual({
+      dashboard: 'view_dashboard',
+      pos: 'build_order',
+      orders: 'build_order',
+      products: 'edit_products',
+      stock: 'view_stock',
+      batches: 'view_stock_detail',
+      returns: 'process_returns',
+      customers: 'take_payment',
+      reports: 'view_reports',
+      users: 'manage_users',
+      mobile: 'manage_clients',
+      settings: 'manage_settings',
+      approvals: 'approve_money',
+      audit: 'view_audit',
+      departments: 'edit_products',
+      promotions: 'edit_products',
+      loyalty: 'edit_products',
+      shifts: 'do_cash_count',
+    })
+  })
+
+  it('names a capability for every page the product has, and for no page it does not', () => {
+    // Written out, because the table is the thing under test: deriving this list from the table would stay green if the
+    // table gained a page nobody can open, which is exactly what it had gained six of.
+    const pages: AppPage[] = [
+      'dashboard', 'pos', 'orders', 'products', 'stock', 'returns', 'customers', 'reports', 'audit', 'users', 'mobile',
+      'settings', 'departments', 'promotions', 'loyalty', 'shifts', 'batches', 'approvals',
+    ]
+    expect(Object.keys(PAGE_CAPABILITY).sort()).toEqual([...pages].sort())
+    for (const page of pages) {
+      expect(typeof PAGE_CAPABILITY[page], `${page} names a capability`).toBe('string')
+    }
+  })
+
+  /**
+   * The page table is keyed by `AppPage`, and `AppPage` is the only vocabulary the product has for a screen: the shell
+   * renders a chain of `activePage === ...` over it, the host's `PAGE_LABELS` is typed `NavigationItem[]` whose `id` is
+   * one of them, and the phone's page checks take one. So a key in `PAGE_CAPABILITY` that is not an `AppPage` names a
+   * screen that cannot be opened, cannot be labelled, and cannot be rendered.
+   *
+   * There were six: `expenses`, `purchases`, `suppliers`, `license`, `backup` and `license_activation`. Nothing in the
+   * product passes any of them — `purchases` survives as a *report section* id in `ReportsWorkspace.tsx`, which is a
+   * different list with an overlapping word. They were invisible to the compiler because the literal ended in
+   * `as Partial<Record<AppPage, Capability | null>>`, and a cast on an object literal turns off the excess-property
+   * check that would have named all six. They were not invisible to `pagesForRole`, which returns `Object.keys` of the
+   * table cast to `AppPage[]` — so the function every menu test compares against has been handing back six pages that
+   * do not exist.
+   *
+   * Written out rather than derived from the table, because the table is the thing under test.
+   */
+  it('offers an Admin only pages that exist', () => {
+    expect(pagesForRole('ADMIN', 'BOTH')).toEqual([
+      'approvals', 'audit', 'batches', 'customers', 'dashboard', 'departments', 'loyalty', 'mobile', 'orders', 'pos',
+      'products', 'promotions', 'reports', 'returns', 'settings', 'shifts', 'stock', 'users',
+    ])
   })
 
   it('keeps the pages the brief names for each role', () => {
