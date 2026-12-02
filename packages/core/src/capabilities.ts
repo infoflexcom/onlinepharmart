@@ -17,7 +17,7 @@
  * This is a deliberately narrow vocabulary. It is not a general RBAC engine: it is the shop's own rules, written down
  * where a shopkeeper's sentence can be compared against the code.
  */
-import { resolveRole, type Role } from './roles'
+import { resolveRole, ROLES, type Role } from './roles'
 
 /**
  * The operations the product distinguishes. Names are chosen to match the brief's paragraphs so that a reader can
@@ -132,7 +132,9 @@ export function capabilitiesFor(role: Role): ReadonlySet<Capability> {
  * contradiction, and `policy-coverage.test.ts` fails on it.
  */
 export function rolesWith(capability: Capability): readonly Role[] {
-  const order: Role[] = ['ADMIN', 'SUPERVISOR', 'ACCOUNT', 'USER']
+  // The vocabulary's own order, not a copy of it: `rolesWith` answers in the order the rest of the product lists
+  // roles, and writing the four names out here would be a fifth place to add one.
+  const order: Role[] = [...ROLES]
   return order.filter((role) => capabilitiesFor(role).has(capability))
 }
 

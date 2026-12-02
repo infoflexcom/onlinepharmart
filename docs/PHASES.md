@@ -1993,7 +1993,27 @@ greys the button out, and three places in the preview — all five saying
 reason it lasted; the copies that enforce the rule run in a different process from the copy that
 answers it, so a change to one would have looked like a bug in the other. It is `maySellWholesale` in
 `src/shared/auth/policy.ts` now, beside `defaultPermissions`, and it refuses a role nobody recognises
-where all five spellings answered such a role from its permission row. Pinning it found two gaps: the
-till's two wholesale tests both mounted an ACCOUNT and so left the Admin-whose-row-says-no case
-unpinned, and the discount suite already built an ADMIN with the switch off for an unrelated
-assertion, so the preview's answer cost one line to pin.
+where all five spellings answered such a role from its permission row. Pinning it found two gaps, and the sweep found
+two more behind them: the till's two wholesale tests both mounted an ACCOUNT and so left the
+Admin-whose-row-says-no case unpinned, and once that was pinned the sweep still survived a copy
+re-inlined at the preview's two enforcement sites and one re-inlined in the service, because nothing
+anywhere *sold* wholesale as an Admin whose row says no. A rule with three enforcement points needs a
+test per point, not one per rule; fifteen mutations, fifteen caught.
+
+
+The vocabulary itself got the same treatment. A scan for the three shapes a hand-written list of role
+names takes found fifteen in the product's source, nine of which belong where they are. One of the
+six copies was wrong: `preview-audit.ts` offered Admin, Account and Supervisor as the people whose
+till the Admin could select in the day's audit, where the installed product derives that list from
+the day's sales, shifts and debtor payments — three activities whose capabilities are all held by
+Admin and Account alone, so a Supervisor can never appear in a day and the demo listed one anyway. It
+asks the table for those three capabilities now. Two exports in `packages/core` were dead, and
+`isTillRole`'s comment claimed its roles could "take an order and a payment", which contradicts the
+sharpest rule in the phase; all three are gone, proven by `tsc` rather than by inspection. The seat
+list was written twice under the same name — `SIZED_ROLES` in the seats service, which enforces it,
+and a shadowing local copy in the screen that offers the counts, because the renderer cannot import a
+service that pulls in `node:crypto` and `better-sqlite3` — and moved to `roles.ts`, which the screen
+already imported. `packages/core/test/role-vocabulary.test.ts` states the relationships between the
+nine that remain and counts them, so a tenth copy fails the build and names the file. Two sets are
+deliberately still written out: deriving `EVERYONE` from `ROLES` would hand a fifth role every
+`EVERYONE` row in the product without anybody deciding it should.

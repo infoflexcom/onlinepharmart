@@ -48,12 +48,16 @@ export interface PolicyEntry {
 const ADMIN: readonly Role[] = ['ADMIN']
 const ADMIN_SUPERVISOR: readonly Role[] = ['ADMIN', 'SUPERVISOR']
 /**
- * The roles that may operate a till: take an order and a payment.
+ * The roles that may build an order at a till, which is not the roles that may take the money for it.
  *
  * Deriving this from capabilities rather than writing `['ADMIN','ACCOUNT','USER']` is the whole point of
  * `capabilities.ts`: the brief says a USER may *generate an order* but a USER may not *take payment*, so there is no
  * single "till" role set any more. `TILL` is retained only for the surfaces both may genuinely reach — reading stock,
  * building an order — and everything money-shaped now names its own capability.
+ *
+ * This comment used to open by calling `TILL` the roles that may "take an order and a payment" — the claim the rest of
+ * it exists to retract, and a USER holds `build_order` and not `take_payment`. The same sentence was the whole
+ * documentation of a predicate in `roles.ts` that nothing called, where there was no second paragraph to retract it.
  */
 const TILL: readonly Role[] = rolesWith('build_order')
 /** Read-only review surfaces: an audit-only supervisor may look, and the Admin may do more elsewhere. */
@@ -339,10 +343,6 @@ export function httpKey(method: string, path: string): string {
 
 export function ipcKey(channel: string): string {
   return `ipc:${channel}`
-}
-
-export function actionKey(action: string): string {
-  return `action:${action}`
 }
 
 /**

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { can } from '../../packages/core/src/capabilities'
-import { resolveRole } from '../../packages/core/src/roles'
+import { resolveRole, type Role } from '../../packages/core/src/roles'
 import { actorMaySeeCost } from './cost-visibility'
 import type Database from 'better-sqlite3'
 import { parseMoneyExact } from '../currency/parse'
@@ -1735,7 +1735,7 @@ function requireReportViewer(actor: ReportActor): void {
  * `validateActor` check above accepts the alias for the same reason: refusing a shop's upgraded cashier rows as
  * "not a valid user" would lock out somebody the migration deliberately kept.
  */
-function aliasOf(role: ReportActor['role']): 'ADMIN' | 'ACCOUNT' | 'USER' | 'SUPERVISOR' {
+function aliasOf(role: ReportActor['role']): Role {
   const resolved = resolveRole(role)
   if (!resolved) throw new Error('A valid signed-in report user is required.')
   return resolved

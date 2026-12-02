@@ -12,6 +12,7 @@ import { SQLiteUserRepository } from '../db/sqlite-user-repository'
 import { AuthService } from '../services/auth-service'
 import { ShopService } from '../services/shop-service'
 import { TeamService } from '../services/team-service'
+import type { SizedRole } from '../../packages/core/src/roles'
 import { SetupService } from '../services/setup-service'
 import { readBuildProfile, resolveResourcesPath } from './install-config-reader'
 import { UserService } from '../services/user-service'
@@ -201,7 +202,9 @@ app.whenReady().then(async () => {
     {
       readCaps: () => {
         const caps = teamService.readCounts()
-        const read = (role: 'ACCOUNT' | 'USER' | 'SUPERVISOR') => caps.find((entry) => entry.role === role)?.licenceCap ?? null
+        // `SizedRole` rather than the three names written out: this reads the counts the seats service enforces, and
+        // a role added to that list must reach the licence check without an edit here.
+        const read = (role: SizedRole) => caps.find((entry) => entry.role === role)?.licenceCap ?? null
         return { account: read('ACCOUNT'), user: read('USER'), supervisor: read('SUPERVISOR') }
       },
       createSeats: (input, actor) => {

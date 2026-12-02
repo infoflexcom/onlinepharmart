@@ -5,7 +5,11 @@ import type { PublicUser } from '@shared/auth/types'
 // `label(seat.role as SizedRole)` — because the local function's last branch named a role it had not been given, and the
 // cast is what let a seat holding any value at all reach it. `roleLabel` takes the value as it is and refuses one it
 // cannot name.
-import { roleLabel } from '../../../../packages/core/src/roles'
+//
+// So does the list of which roles this screen sizes. It used to be written out here, along with a local type of the
+// same name as the seats service's, and the service is what refuses a role it does not size — so the counts this screen
+// offered and the counts the product accepted were two lists nothing compared. Both come from `roles.ts` now.
+import { roleLabel, SIZED_ROLES, type SizedRole } from '../../../../packages/core/src/roles'
 import './seats.css'
 
 /**
@@ -32,17 +36,6 @@ interface Props {
 
 type SeatView = Awaited<ReturnType<InfoflexBridge['getTeamSnapshot']>>['seats'][number]
 type SeatCount = Awaited<ReturnType<InfoflexBridge['getTeamSnapshot']>>['counts'][number]
-type SizedRole = 'ACCOUNT' | 'USER' | 'SUPERVISOR'
-
-/**
- * The roles this screen sizes. The Admin is not here: the brief says one Admin exists by default and the service
- * refuses to size the role.
- *
- * The names are not written here. They come from `roleLabel`, the one table the shell, the setup wizard, the demo panel
- * and the Admin's phone read too, so the same person cannot be called a "User" on this screen and a "Cashier" on
- * another. This screen's own table used to hold them, and it was the one that was right.
- */
-const SIZED: readonly SizedRole[] = ['ACCOUNT', 'USER', 'SUPERVISOR']
 
 export function UsersAndSeats({ bridge, currentUser }: Props) {
   const [seats, setSeats] = useState<SeatView[]>([])
@@ -138,7 +131,7 @@ export function UsersAndSeats({ bridge, currentUser }: Props) {
       <section className="panel" aria-labelledby="counts-heading">
         <div className="panel__heading"><h2 id="counts-heading">Seats</h2><p>A seat is one person's sign-in. Changing a count adds or removes seats; it never changes an existing person's account.</p></div>
         <div className="seat-counts">
-          {SIZED.map((role) => {
+          {SIZED_ROLES.map((role) => {
             const entry = counts.find((candidate) => candidate.role === role)
             const atCap = entry?.licenceCap !== null && entry?.licenceCap !== undefined && (entry?.seats ?? 0) >= entry.licenceCap
             // Both sides default, because on the first render the snapshot has not arrived and `counts` is empty. The

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { hash as bcryptHash } from 'bcryptjs'
 import type Database from 'better-sqlite3'
 import { ASSIGNABLE_ROLES, type AssignableRole } from '../shared/auth/types'
-import { resolveRole, roleLabel, type Role } from '../../packages/core/src/roles'
+import { resolveRole, roleLabel, SIZED_ROLES, type Role, type SizedRole } from '../../packages/core/src/roles'
 import type { PublicUser, UserPermissions } from '../shared/auth/types'
 import { validatePermissions } from './user-service'
 import { defaultPermissions } from '../shared/auth/policy'
@@ -10,9 +10,6 @@ import type { AuditEvent } from '../shared/shop/types'
 
 const BCRYPT_ROUNDS = 12
 
-/** The roles the Admin may size. ADMIN is deliberately absent: the brief says one Admin exists by default. */
-export const SIZED_ROLES = ['ACCOUNT', 'USER', 'SUPERVISOR'] as const
-export type SizedRole = (typeof SIZED_ROLES)[number]
 
 /** How many seats of each sized role the shop is entitled to, and how many are in use. */
 export interface RoleSeatCount {

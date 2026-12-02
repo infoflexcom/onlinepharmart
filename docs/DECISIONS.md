@@ -2185,3 +2185,104 @@ the row and ignored the role would have passed both, and would have locked the o
 grant the permission out of using it. And `preview-bridge-discount.test.ts` already created an ADMIN
 with `allowWholesale: false` for an unrelated assertion, so the preview's answer is now pinned there
 for the cost of one line.
+
+The sweep then found what those two assertions still did not cover, and it is the more useful result.
+Re-inlining the rule at the preview's two enforcement sites survived, and so did re-inlining it in
+`UserService.canMakeWholesaleSale`. The only Admin-with-switch-off assertions in the repository were
+on the till's *button* and on the preview's *answer*, so nothing anywhere sold wholesale as an Admin
+whose own row says no — and a copy that dropped the Admin's override at an enforcement point would
+have left the button unlocked and refused the sale behind it, the worst of both, because the screen
+would have been telling the truth about a permission the product then declined to honour. Pinning a
+rule's answer does not pin its enforcement, and a rule with three enforcement points needs a test per
+point rather than one per rule. Three assertions closed it: the button, the preview's quote *and*
+completion of a real wholesale sale, and the service's own delegation — which takes a `PublicUser`
+and so needed no database and no team service to pin. The sweep ended fifteen caught of fifteen, and
+both survivors were caught only on the second attempt, which is how the two gaps were found at all.
+
+## Four names, written down fifteen times
+
+The vocabulary is four words: Admin, Supervisor, Account, User, plus a fifth the product has stopped
+assigning. Every question about them is answered by a table — `capabilities.ts` says what each role
+may do, `policy.ts` says who may use each of the 136 channels and 32 routes. So a list of role names
+written anywhere else is a second answer to a question the table already answers, and a scan for the
+three shapes such a list takes — an array literal, a union type, a chain of `role ===` comparisons —
+found fifteen of them in the product's own source.
+
+Nine belong where they are. The other six were copies, and one of them was wrong.
+
+`preview-audit.ts` built the day audit's account dropdown — the list of people whose till the Admin
+can select — by filtering its users to Admin, Account and Supervisor. The installed product derives
+the same list from activity instead: `DailyAuditService.readAccountOptions` unions the day's
+completed sales, the day's cashier shifts and the day's debtor payments and returns whoever those
+rows name, consulting no role at all, because none needs to be. Each of those three rows is written
+by one capability, and the table says who holds each: `take_payment`, `do_cash_count` and
+`record_debtor_payment` are all held by Admin and Account and by nobody else. A Supervisor reads the
+day and cannot appear in it. So the demo offered an account the product could never list — a
+Supervisor with zero transactions and zero sales, selectable as though they had run a till.
+
+That is the dangerous direction for a demo to be wrong in, for the reason the last round's eight
+divergences were: it shows a shop something the product would refuse to show them, and the shop
+learns the wrong thing from a screen that looks like the real one. The preview filters by role
+because it has no per-day activity to derive from, and that is a legitimate reason to filter — but
+not a reason to name the roles. It asks the table for the three capabilities the host's union depends
+on now, so a role that ever gained one of them would belong in the dropdown without anybody
+remembering to add it here too.
+
+Two of the nine that were dead got deleted rather than kept. `isTillRole` had no callers anywhere in
+the repository, and its comment said it was "true for the roles that may operate a till: take an
+order **and a payment**" — which the table contradicts, since a User may build an order and may not
+take the money. That is the sharpest rule in the phase, the one the last round found the demo had
+missed, stated backwards in the module that owns the vocabulary, where the next person to look for a
+predicate would find it and believe it. `isAdminRole` and `actionKey` were dead too, and the third
+had no `action:` rows to build a key for. Deleting all three is proven by `tsc`, not by inspection.
+
+That sentence did not live only there. `policy.ts` opens the comment on `TILL` with the same claim —
+"the roles that may operate a till: take an order and a payment" — and then spends its second
+paragraph retracting it, because `TILL` is `rolesWith('build_order')` and a User holds that and not
+`take_payment`. A reader who stopped at the first line got the wrong rule from the module that owns
+the right one, so the first line now says what `TILL` is. And `DailyAuditService.readCashierCap`
+carried a comment explaining that going through `discount-cap` rather than restating the rule is what
+makes "above the cap" mean the same thing on the audit screen as in the refusal the cashier saw,
+above a body that restated the rule and an import list that did not include it. It goes through
+`actorDiscountBasisPoints` now. Neither change alters any behaviour; both remove a place where the
+documentation was the only thing that was wrong.
+
+The seat list was written twice, and the two copies had the same name. `team-service.ts` exported
+`SIZED_ROLES` and refused to size a role outside it; `UsersAndSeats.tsx` declared its own local
+`SizedRole` type and its own `SIZED` list, shadowing the service's name with a hand-written copy of
+it. Nothing said the two had to agree, and the reason the screen had a copy is a real constraint
+rather than an oversight: the renderer cannot import a service that pulls in `node:crypto`,
+`bcryptjs` and `better-sqlite3`. The list moved to `roles.ts`, which the screen already imported for
+`roleLabel`, and both copies are gone. `MOBILE_CASHIER_ROLES` is the same shape and was already done
+right — written out so the phone's wire type stays exact, with a test asserting it against
+`rolesWith('build_order')` so the two cannot drift. That test is the model, and the seat list had no
+equivalent.
+
+The remaining four copies were types: the preview's seat-count record and its inline list of the four
+roles, two service functions whose return types spelled out the four names instead of saying `Role`,
+the licence read in the desktop entry point, and — inside the package that owns the vocabulary —
+`rolesWith`'s display order, which listed the four roles in the same order `ROLES` already does.
+
+What is deliberately *not* derived matters as much as what is. `policy.ts` keeps `EVERYONE` and
+`ADMIN_SUPERVISOR` written out: that `EVERYONE` names all four today is a fact about the table, and
+deriving it from `ROLES` would mean a fifth role silently received every `EVERYONE` row in the
+product without anybody deciding that it should. `ASSIGNABLE_ROLES` names the same four as `ROLES`
+but means something different — the roles the creation form may offer — and the two may legitimately
+diverge, so the pin is that the form offers nothing the vocabulary has not heard of and never offers
+the deprecated alias, not that the lists are equal forever. And `UserRole` and `StoredRole` are the
+same five values in two modules; that is pinned at compile time in both directions, with no list
+written out to pin it with.
+
+`packages/core/test/role-vocabulary.test.ts` states those relationships and then counts the places a
+list is written out at all, so that a tenth is a defect until somebody writes down what it owns. The
+census covers source and not tests: a test that writes out `['ADMIN', 'ACCOUNT']` is doing the right
+thing, because a derived assertion cannot catch a mapping that is wrong but equivalent, and the
+expectations are literals on purpose. What must not be written out is a list the product then obeys.
+It was checked by putting a copy back and watching it fail with the file, the line and the offending
+text — a census that finds nothing passes for the wrong reason.
+
+The lesson is uncomfortable. A duplicated *rule* at least reads like a decision, so a reviewer asks
+whether the two copies agree. A duplicated *list* reads like data, and data does not invite the
+question; the seat list survived with the same name in two files, one of them enforcing it, because
+nothing about it looked like a claim. Counting the places is the only check that catches the next
+one, which is why this round ends with a count rather than with six corrections.

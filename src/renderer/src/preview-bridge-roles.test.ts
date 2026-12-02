@@ -6,6 +6,7 @@ import type { InfoflexBridge } from '@shared/bridge'
 import type { AssignableRole, UserPermissions } from '@shared/auth/types'
 import type { ProductDraft } from '@shared/inventory/types'
 import { isAssignableRole } from '@shared/auth/types'
+import { ROLES } from '../../../packages/core/src/index'
 import { createPreviewBridge } from './preview-bridge'
 
 /**
@@ -221,6 +222,24 @@ describe('whose orders the preview shows', () => {
     expect(byUsername.get('sade')).toBe('SUPERVISOR')
     // The screen sizes seats per role, so a role outside the assignable four would have nothing to be sized against.
     for (const seat of snapshot.seats) expect(isAssignableRole(seat.role), String(seat.role)).toBe(true)
+  })
+
+  /**
+   * The counts name all four roles, because that is what the installed product returns: migration 016 seeds
+   * `role_seats` with a row for every role, `('ADMIN', 1)` among them, and `TeamService.readCounts` returns every row
+   * it finds, in the order the seed wrote them. The screen displays three — `SIZED_ROLES`, the ones the Admin may
+   * change — but the snapshot is the product's shape, and the Admin's seat is part of it. A preview that returned only
+   * the three sized roles would be answering a different question from the one the host answers.
+   */
+  it('counts a seat for every role, including the Admin nobody may size', async () => {
+    const { bridge } = await shopWithTwoPickers()
+    await signInAs(bridge, 'admin')
+    const snapshot = await bridge.getTeamSnapshot()
+
+    expect(snapshot.counts.map((entry) => entry.role)).toEqual([...ROLES])
+    const admin = snapshot.counts.find((entry) => entry.role === 'ADMIN')
+    expect(admin?.seats, 'the one Admin the brief says exists by default').toBe(1)
+    expect(admin?.activeAccounts, 'and that Admin is the one signed in').toBe(1)
   })
 })
 

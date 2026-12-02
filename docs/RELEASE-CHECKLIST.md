@@ -1116,3 +1116,13 @@ where the till, the printer and the sign-in scoping are real rather than in memo
 | A cashier's row does | With an ACCOUNT's switch off, the button reads LOCKED, says "Wholesale permission is disabled for this cashier.", and a wholesale sale is refused by the host rather than only by the button | ☐ pass ☐ fail |
 | The button and the refusal agree | For every role and both switch positions, what the till shows and what completing the sale does are the same answer — they are one rule now, in `src/shared/auth/policy.ts` | ☐ pass ☐ fail |
 | The demo agrees with the machine | The same two rows hold in the browser preview, which reads the same helper | ☐ pass ☐ fail |
+
+### The day's audit, and who can be in it
+
+| Check | Expected on the machine | Status |
+| --- | --- | --- |
+| Only a till can be selected | As the Admin, open the day's audit and read the account dropdown. It offers the Admin and the Accounts, and no Supervisor and no User — because a Supervisor may read the day and cannot appear in it, holding none of `take_payment`, `do_cash_count` or `record_debtor_payment` | ☐ pass ☐ fail |
+| An empty till is still a till | An Account who took nothing that day is still offered, with 0 transactions and 0.00 in sales, so the Admin can select it and see that it took nothing | ☐ pass ☐ fail |
+| A Supervisor can read but not be read | Signed in as a Supervisor, the day's audit opens and lists the Admin's and the Accounts' tills; the Supervisor's own name is not among them | ☐ pass ☐ fail |
+| The demo agrees with the machine | The browser preview's audit screen offers the same names for the same four people, and does not offer its Supervisor | ☐ pass ☐ fail |
+| The seats the screen offers are the seats the product accepts | On Users and Seats, the three counts shown are Account, User and Supervisor; raising and lowering each is accepted, and no Admin count is offered anywhere | ☐ pass ☐ fail |

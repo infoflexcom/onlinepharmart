@@ -20,7 +20,7 @@ import type { PrintLogEntry } from '../../services/print-gate-service'
 import { drawerAdjustmentSigned, expectedDrawerCash } from '../../services/cash-drawer'
 import { actorDiscountBasisPoints, maximumDiscountFor, resolveDiscountCap, shopDiscountLimit } from '../../services/discount-cap'
 import type { DiscountCap } from '../../services/discount-cap'
-import { authorize, ipcKey, maySeeCost, resolveRole, roleMay, type Capability } from '../../../packages/core/src/index'
+import { authorize, ipcKey, maySeeCost, resolveRole, roleMay, ROLES, type Capability, type Role } from '../../../packages/core/src/index'
 import { createPreviewAudit } from './preview-audit'
 import { createAuditCsv } from '../../services/audit-export'
 import type {
@@ -125,7 +125,7 @@ const previewTeamSettings = {
 }
 
 /** Seat counts the preview has been asked for, so raising a count twice does not look like a different shop. */
-const previewSeatTargets: Partial<Record<'ADMIN' | 'SUPERVISOR' | 'ACCOUNT' | 'USER', number>> = {}
+const previewSeatTargets: Partial<Record<Role, number>> = {}
 
 /** Memory-only demonstration adapter for the browser preview. Desktop IPC uses SQLite host services. */
 function normalizePreviewUsername(value: string): string {
@@ -918,7 +918,7 @@ export function createPreviewBridge(): InfoflexBridge {
           isActive: user.isActive, isLocked: user.isLocked, lastLoginAt: null, lastPc: null,
           permissions: user.permissions,
         })),
-        counts: (['ADMIN', 'SUPERVISOR', 'ACCOUNT', 'USER'] as const).map((role) => ({
+        counts: ROLES.map((role) => ({
           role,
           seats: [...accounts.values()].filter(({ user }) => user.role === role).length,
           activeAccounts: [...accounts.values()].filter(({ user }) => user.role === role && user.isActive).length,

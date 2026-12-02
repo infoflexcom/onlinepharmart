@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { can } from '../../packages/core/src/capabilities'
-import { resolveRole } from '../../packages/core/src/roles'
+import { resolveRole, type Role } from '../../packages/core/src/roles'
 import type Database from 'better-sqlite3'
 import { isEdition, isEditionEnabled, type Edition } from '../editions'
 import type { ShopRepository } from './contracts/shop-repository'
@@ -9,7 +9,7 @@ import { drawerAdjustmentSigned, expectedDrawerCash } from './cash-drawer'
 import { runAuditChecks, type OrderEditedAfterAttempt } from './audit-checks'
 import { auditDigestKey } from './audit-digest'
 import { createAuditCsv, createAuditWorkbookBase64 } from './audit-export'
-import { resolveDiscountCap, shopDiscountLimit } from './discount-cap'
+import { actorDiscountBasisPoints, resolveDiscountCap, shopDiscountLimit } from './discount-cap'
 import type {
   AuditAccountOption,
   AuditActor,
@@ -1022,7 +1022,7 @@ export class DailyAuditService {
       FROM users u LEFT JOIN user_permissions p ON p.user_id = u.id WHERE u.id = ?
     `).get(cashierId) as { role: string; max_discount_pct: number } | undefined
     if (!row) return { basisPoints: 0 }
-    return { basisPoints: row.role === 'ADMIN' ? 10_000 : row.max_discount_pct }
+    return { basisPoints: actorDiscountBasisPoints(row.role, row.max_discount_pct) }
   }
 
   private summarizeMethods(
@@ -1709,7 +1709,7 @@ export function auditDigest(report: DailyAuditReport): string {
  * becomes USER here rather than being rejected as nonsense or, worse, being treated as its own fifth role with
  * capabilities nobody decided on. An actor with no id or no username is not a person and is refused the same way.
  */
-function roleOf(actor: AuditActor): 'ADMIN' | 'ACCOUNT' | 'USER' | 'SUPERVISOR' {
+function roleOf(actor: AuditActor): Role {
   if (!actor || typeof actor.id !== 'string' || !actor.id.trim()
     || typeof actor.username !== 'string' || !actor.username.trim()) {
     throw new Error('A valid signed-in audit user is required.')

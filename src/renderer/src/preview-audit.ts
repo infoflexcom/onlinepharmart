@@ -60,6 +60,30 @@ import { expectedDrawerCash } from '../../services/cash-drawer'
 import { actorDiscountBasisPoints, resolveDiscountCap, shopDiscountLimit } from '../../services/discount-cap'
 
 /** What the preview needs from the bridge's own state, read lazily so the audit always sees the day as it now stands. */
+/**
+ * The three activities that can put a person in a day.
+ *
+ * `DailyAuditService.readAccountOptions` builds the installed product's account list from activity, not from roles:
+ * it unions the day's completed sales, the day's cashier shifts and the day's debtor payments and returns whoever
+ * those rows name. Each of the three is written by one capability — `take_payment`, `do_cash_count` and
+ * `record_debtor_payment` — so the table already decides who can appear, and asking it is the honest stand-in for a
+ * union this preview has no rows to run.
+ */
+const AUDIT_DAY_CAPABILITIES = ['take_payment', 'do_cash_count', 'record_debtor_payment'] as const
+
+/**
+ * Whether a person of this role could be named by one of those three activities.
+ *
+ * Resolved before `can` is asked, because `can` throws on a value it does not know and an unknown role must be
+ * refused rather than answered. A Supervisor reads the day and cannot appear in it: they hold none of the three, so
+ * the audit screen offers them no till to select — which is what the installed product does, since no shift, sale or
+ * debtor payment of theirs can exist to be listed.
+ */
+function mayAppearInADay(role: unknown): boolean {
+  const resolved = resolveRole(role)
+  return resolved !== null && AUDIT_DAY_CAPABILITIES.some((capability) => can(resolved, capability))
+}
+
 export interface PreviewAuditSources {
   receipts(): PosReceiptRecord[]
   returns(): ReturnRecord[]
@@ -556,7 +580,7 @@ function buildReport(
   })
 
   const accounts: AuditAccountOption[] = users
-    .filter((user) => user.role === 'ADMIN' || user.role === 'ACCOUNT' || user.role === 'SUPERVISOR')
+    .filter((user) => mayAppearInADay(user.role))
     .map((user) => {
       const own = receipts.filter((receipt) => userByName.get(receipt.cashier)?.id === user.id)
       return {

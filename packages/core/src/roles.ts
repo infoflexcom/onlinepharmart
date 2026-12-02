@@ -32,6 +32,20 @@ export const STORED_ROLES = ['ADMIN', 'SUPERVISOR', 'ACCOUNT', 'USER', 'CASHIER'
 
 export type StoredRole = (typeof STORED_ROLES)[number]
 
+/**
+ * The roles whose seat count the Admin may set. `ADMIN` is deliberately absent: the brief says one Admin exists by
+ * default, and `TeamService.setSeatCount` refuses to size the role.
+ *
+ * This belongs here rather than in the seats service because the screen that offers the counts runs in the renderer,
+ * which cannot import a service that pulls in `node:crypto`, `bcryptjs` and `better-sqlite3`. That screen declared its
+ * own copy of both this list and this type instead, and nothing said the two had to agree — so the list the service
+ * enforces and the list the screen offers were two facts that happened to match, and a role added to one would have
+ * been silently missing from the other.
+ */
+export const SIZED_ROLES = ['ACCOUNT', 'USER', 'SUPERVISOR'] as const
+
+export type SizedRole = (typeof SIZED_ROLES)[number]
+
 export function isRole(value: unknown): value is Role {
   return typeof value === 'string' && (ROLES as readonly string[]).includes(value)
 }
@@ -90,16 +104,6 @@ export function roleLabel(value: unknown): string {
   const role = resolveRole(value)
   if (role === null) throw new Error(`There is no name for the role "${String(value)}".`)
   return ROLE_LABELS[role]
-}
-
-/** True for the roles that may operate a till: take an order and a payment. */
-export function isTillRole(role: Role): boolean {
-  return role === 'ACCOUNT' || role === 'USER'
-}
-
-/** True for the one role that may change the shop's configuration, users, or licence. */
-export function isAdminRole(role: Role): boolean {
-  return role === 'ADMIN'
 }
 
 /** True for the audit-only role. Sign-off and review, never a money movement. */

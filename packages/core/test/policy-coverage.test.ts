@@ -92,6 +92,37 @@ describe('the policy table is internally sound', () => {
     }
   })
 
+  /**
+   * Twelve rows say everybody may use them, and the list is pinned as a literal because nothing derived can catch a
+   * change to it: every other test here reads the table to decide what to expect, so taking a role out of `EVERYONE`
+   * would move the table and the expectation together and nothing would fail.
+   *
+   * What a Supervisor dropped from these rows would lose is not a corner of the product. They could not sign out,
+   * could not read the navigation, could not open a page, could not ask who they are signed in as — the shell itself,
+   * refused by the table that says the shell belongs to everybody. Adding a row to this list is a widening, so it is
+   * written down here on purpose rather than arriving silently.
+   */
+  it('names every role for the rows that say everybody may use them', () => {
+    const everybody = policyKeys()
+      .filter((key) => ROLES.every((role) => authorize(key, role, true).allowed))
+      .filter((key) => !(POLICY as Record<string, { anonymous: boolean }>)[key]!.anonymous)
+      .sort()
+    expect(everybody).toEqual([
+      'http:GET /api/v1/licence',
+      'http:POST /api/v1/mobile/session/logout',
+      'ipc:auth:activity',
+      'ipc:auth:get-current-user',
+      'ipc:auth:logout',
+      'ipc:host:get-bootstrap',
+      'ipc:inventory:get-overview',
+      'ipc:license:get-status',
+      'ipc:mobile:assert-feature',
+      'ipc:shell:get-navigation',
+      'ipc:shell:open-page',
+      'ipc:shop:get-settings',
+    ])
+  })
+
   it('justifies every anonymous entry', () => {
     const anonymousKeys = Object.entries(POLICY).filter(([, entry]) => entry.anonymous).map(([key]) => key)
     expect(anonymousKeys.length).toBeGreaterThan(0)
