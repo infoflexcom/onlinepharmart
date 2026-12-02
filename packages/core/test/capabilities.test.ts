@@ -3,6 +3,7 @@ import {
   ACCOUNT_ONLY_CAPABILITIES,
   ADMIN_ONLY_CAPABILITIES,
   CAPABILITIES,
+  ORDER_CAPABILITIES,
   can,
   capabilitiesFor,
   rolesWith,
@@ -17,6 +18,12 @@ import { POLICY, ROLES, authorize, resolveRole } from '../src/index'
  * *removed* rather than never present — the old CASHIER could print, take payment and process returns — the test says
  * so, because that is the change a reader of the diff needs to see.
  */
+
+describe('the order lifecycle capability type is shared', () => {
+  it('names the three order questions that both the host and preview ask', () => {
+    expect(ORDER_CAPABILITIES).toEqual(['build_order', 'take_payment', 'see_own_orders'])
+  })
+})
 
 describe('ADMIN holds every function', () => {
   it('has every capability, with nothing enumerated by hand', () => {

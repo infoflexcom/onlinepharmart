@@ -2017,3 +2017,10 @@ already imported. `packages/core/test/role-vocabulary.test.ts` states the relati
 nine that remain and counts them, so a tenth copy fails the build and names the file. Two sets are
 deliberately still written out: deriving `EVERYONE` from `ROLES` would hand a fifth role every
 `EVERYONE` row in the product without anybody deciding it should.
+
+The order lifecycle's `OrderService` and browser preview used to write the same three-capability argument union
+in two gate signatures; both now take `OrderCapability`, derived from the single `ORDER_CAPABILITIES` tuple beside
+the capability vocabulary. The preview's two `products | stock | pos` page gates share one `AppPage`-derived type.
+The existing Supervisor test named three of four rows backed by `ADMIN_SUPERVISOR`; adding `pending-count` closed
+the per-row hole, confirmed by mutating just that row and watching the test fail. The separate mismatch between
+the `users:list` table row and the host's Admin-only service is documented, not guessed away.

@@ -2286,3 +2286,30 @@ whether the two copies agree. A duplicated *list* reads like data, and data does
 question; the seat list survived with the same name in two files, one of them enforcing it, because
 nothing about it looked like a claim. Counting the places is the only check that catches the next
 one, which is why this round ends with a count rather than with six corrections.
+
+## The order gate should have one type, not two
+
+There are twenty-six capabilities in the product's vocabulary. A scan for short lists of their names found one
+legitimate grouping in the preview — the three activities that can put somebody in a day's audit — and the same
+three-name union written twice, in `OrderService.requireCapability` and the preview's `requireOrderRole`. They ask
+the same question, and accepting a different answer in each process is exactly the drift these two gates exist to
+prevent. Both signatures take `OrderCapability` now, derived from one `ORDER_CAPABILITIES` tuple in the module that
+owns the names. The tuple is pinned against the three actions the order lifecycle asks about: building an unpaid
+order, taking payment, and following one's own orders. That is a narrowing with meaning, not a copy of the full
+`Capability` vocabulary. The other small repeat was local to the preview: both its inventory-page and
+inventory-admin gates wrote `products | stock | pos` separately. A single `PreviewInventoryOrPosPage` now names
+that boundary, derived from `AppPage` so removing a real page from the application cannot leave a phantom gate.
+Neither edit changes what a caller may do.
+
+The sweep note had raised `ADMIN_SUPERVISOR` as a possible survivor of the blind spot `EVERYONE` exposed. That
+part was not quite right: removing Supervisor from the shared set fails the existing literal authorization test,
+which directly asks the table whether a Supervisor may review pending requests, recent decisions, and see who
+exists. But its pending-count channel was absent from that list, so overriding just that one row to Admin-only
+would have survived. I added the count beside the other three and proved the test fails when that row is widened
+back to Admin-only. The one discrepancy is deliberately still visible and undecided: the table lets a Supervisor
+ask `ipc:users:list`, while the host's `UserService.listUsers` requires an active Admin. A pin of the table is not
+a decision about which layer has the right rule.
+
+The small change is the point: a canonical type where the permission vocabulary lives; one literal pin where the
+meaning must not drift; and a test that names every row the Supervisor is meant to review. The next role or channel
+should have to earn its place in both.

@@ -20,7 +20,7 @@ import type { PrintLogEntry } from '../../services/print-gate-service'
 import { drawerAdjustmentSigned, expectedDrawerCash } from '../../services/cash-drawer'
 import { actorDiscountBasisPoints, maximumDiscountFor, resolveDiscountCap, shopDiscountLimit } from '../../services/discount-cap'
 import type { DiscountCap } from '../../services/discount-cap'
-import { authorize, ipcKey, maySeeCost, resolveRole, roleMay, ROLES, type Capability, type Role } from '../../../packages/core/src/index'
+import { authorize, ipcKey, maySeeCost, resolveRole, roleMay, ROLES, type Capability, type OrderCapability, type Role } from '../../../packages/core/src/index'
 import { createPreviewAudit } from './preview-audit'
 import { createAuditCsv } from '../../services/audit-export'
 import type {
@@ -88,6 +88,8 @@ import type {
   StocktakeVarianceRecord,
   WeighedPriceResult,
 } from '@shared/inventory/types'
+
+type PreviewInventoryOrPosPage = Extract<AppPage, 'products' | 'stock' | 'pos'>
 
 const defaultCurrency = getCurrency(DEFAULT_CURRENCY_CODE)!
 
@@ -332,7 +334,7 @@ export function createPreviewBridge(): InfoflexBridge {
     return role
   }
 
-  function requireOrderRole(user: PublicUser, capability: 'build_order' | 'take_payment' | 'see_own_orders', act: string): void {
+  function requireOrderRole(user: PublicUser, capability: OrderCapability, act: string): void {
     if (!may(user, capability)) throw new Error(`Your role cannot ${act}.`)
   }
 
@@ -394,13 +396,13 @@ export function createPreviewBridge(): InfoflexBridge {
     return user
   }
 
-  function requireInventoryPage(page: 'products' | 'stock' | 'pos'): PublicUser {
+  function requireInventoryPage(page: PreviewInventoryOrPosPage): PublicUser {
     const user = getActiveUser()
     if (!canAccessPageForRole(user, page, edition)) throw new Error('You do not have permission to open this page.')
     return user
   }
 
-  function requireInventoryAdmin(page: 'products' | 'stock' | 'pos'): PublicUser {
+  function requireInventoryAdmin(page: PreviewInventoryOrPosPage): PublicUser {
     const user = requireInventoryPage(page)
     if (user.role !== 'ADMIN') throw new Error('This action is restricted to the Admin.')
     return user

@@ -160,7 +160,7 @@ describe('the supervisor is audit-only', () => {
     // (view)" and its own capability note says it may export *audit* reports but holds no other report — so the
     // accounting report is ACCOUNT and ADMIN only. The assertion moved with the brief rather than the row being
     // widened back to keep an older test green.
-    for (const key of ['ipc:approvals:list-pending', 'ipc:approvals:list-recent', 'ipc:users:list']) {
+    for (const key of ['ipc:approvals:list-pending', 'ipc:approvals:list-recent', 'ipc:approvals:pending-count', 'ipc:users:list']) {
       expect(authorize(key, 'SUPERVISOR', true).allowed, key).toBe(true)
     }
     expect(authorize('ipc:reports:get-accounting', 'SUPERVISOR', true).allowed).toBe(false)

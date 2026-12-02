@@ -58,6 +58,11 @@ export const CAPABILITIES = [
 
 export type Capability = (typeof CAPABILITIES)[number]
 
+/** The only capabilities an order-lifecycle gate may ask about, shared by the host and its browser preview. */
+export const ORDER_CAPABILITIES = ['build_order', 'take_payment', 'see_own_orders'] as const satisfies readonly Capability[]
+
+export type OrderCapability = (typeof ORDER_CAPABILITIES)[number]
+
 /**
  * The capability sets, read straight off the brief's role paragraphs. Each entry quotes the sentence it encodes.
  *

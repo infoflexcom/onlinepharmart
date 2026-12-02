@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
-import { can, type Capability } from '../../packages/core/src/capabilities'
+import { can, type Capability, type OrderCapability } from '../../packages/core/src/capabilities'
 import { resolveRole } from '../../packages/core/src/roles'
 import type { PublicUser } from '../shared/auth/types'
 import type { Edition } from '../editions'
@@ -804,7 +804,7 @@ export class OrderService {
     return role !== null && can(role, capability)
   }
 
-  private requireCapability(actor: PublicUser, capability: 'build_order' | 'take_payment' | 'see_own_orders', act: string): void {
+  private requireCapability(actor: PublicUser, capability: OrderCapability, act: string): void {
     if (!this.may(actor, capability)) {
       // The refusal names the action, not the role it would have needed: telling a USER "this needs an ACCOUNT" is a
       // map of the permission table handed to everybody at the till.
